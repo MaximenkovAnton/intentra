@@ -1,8 +1,11 @@
+import { z } from 'zod';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
   VerifyReportSchema,
   type DropIntentInput,
+  type Plan,
   type ReworkIntentInput,
+  type SpecBundle,
   type VerifyReport,
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
@@ -27,6 +30,13 @@ import { readPlan, transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
+import {
+  normalizePath,
+  pathCoveredBy,
+  resolveFilePath,
+  taskDodFilesByTask,
+  type DodFileRow,
+} from '../spec/dod-files.js';
 import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import { taskWorkflowStages } from '../workflows/catalog.js';
 import {
@@ -67,6 +77,119 @@ export async function openBlockingFindings(db: Database, intentId: string): Prom
       ),
     );
   return rows.map((row) => row.id);
+}
+
+const VerifyRejectionSchema = z.object({
+  rejectedPaths: z.array(z.string()),
+  reason: z.string().optional(),
+});
+
+const VerifyRejectionEnvelopeSchema = z.object({
+  rejection: VerifyRejectionSchema.optional(),
+  rejectedPaths: z.array(z.string()).optional(),
+  summary: z.string().optional(),
+});
+
+export interface VerifyRejection {
+  readonly rejectedPaths: readonly string[];
+  readonly reason: string;
+}
+
+export interface RejectedPathOwner {
+  readonly path: string;
+  readonly taskId: string | null;
+}
+
+export interface RejectionRouting {
+  readonly paths: readonly RejectedPathOwner[];
+  readonly taskIds: readonly string[];
+}
+
+export function verifyRejectionOf(result: Record<string, unknown> | undefined): VerifyRejection | null {
+  if (result === undefined) return null;
+  const parsed = VerifyRejectionEnvelopeSchema.safeParse(result);
+  if (!parsed.success) return null;
+  const rejected = parsed.data.rejection?.rejectedPaths ?? parsed.data.rejectedPaths ?? [];
+  const rejectedPaths = [...new Set(rejected.map((path) => path.trim()).filter((path) => path !== ''))];
+  if (rejectedPaths.length === 0) return null;
+  const candidateReason = parsed.data.rejection?.reason ?? parsed.data.summary;
+  const reason =
+    typeof candidateReason === 'string' && candidateReason.trim() !== ''
+      ? candidateReason.trim()
+      : 'intent verify changed files outside the mechanical whitelist';
+  return { rejectedPaths, reason };
+}
+
+export function resolveRejectionRouting(
+  plan: Plan | null,
+  bundle: SpecBundle | null,
+  rejectedPaths: readonly string[],
+): RejectionRouting {
+  const paths = rejectedPaths
+    .map((path) => path.trim())
+    .filter((path) => path !== '');
+  if (plan === null || paths.length === 0) {
+    return { paths: paths.map((path) => ({ path, taskId: null })), taskIds: [] };
+  }
+  const tasks = [...new Map(plan.tasks.map((task) => [task.id, task])).values()];
+  const tasksById = new Map(tasks.map((task) => [task.id, task]));
+  const acByRequirement = new Map(
+    (bundle?.requirements ?? []).map((requirement) => [requirement.id, requirement.acId]),
+  );
+  const dodRows: DodFileRow[] = (bundle?.dodRows ?? []).flatMap((row) => {
+    const acId = acByRequirement.get(row.requirementId);
+    return acId === undefined ? [] : [{ acId, testRef: row.testRef }];
+  });
+  const knownPaths = new Set<string>();
+  for (const row of bundle?.dodRows ?? []) {
+    if (row.testRef === null) continue;
+    const file = normalizePath(row.testRef.split('::')[0] ?? '');
+    if (file !== '') knownPaths.add(file);
+  }
+  for (const task of plan.tasks) {
+    for (const scope of task.paths) {
+      const normalized = normalizePath(scope);
+      if (normalized !== '' && !normalized.includes('*')) knownPaths.add(normalized);
+    }
+  }
+  const known = [...knownPaths];
+  const dodOwnersByFile = new Map<string, Set<string>>();
+  const addDodOwner = (file: string, taskId: string): void => {
+    const normalized = resolveFilePath(file, known);
+    if (normalized === '' || !tasksById.has(taskId)) return;
+    const existing = dodOwnersByFile.get(normalized) ?? new Set<string>();
+    existing.add(taskId);
+    dodOwnersByFile.set(normalized, existing);
+  };
+  const dodFilesByTask = taskDodFilesByTask(tasks, dodRows);
+  for (const task of tasks) {
+    for (const file of dodFilesByTask.get(task.id) ?? []) addDodOwner(file, task.id);
+  }
+  const ownerOf = (path: string): string | null => {
+    const normalized = resolveFilePath(path, known);
+    if (normalized === '') return null;
+    const pathOwners = new Set(
+      plan.tasks
+        .filter((task) => task.paths.some((scope) => pathCoveredBy(normalized, scope)))
+        .map((task) => task.id),
+    );
+    const dodOwners = [...(dodOwnersByFile.get(normalized) ?? new Set<string>())];
+    if (dodOwners.length === 1) return dodOwners[0] ?? null;
+    if (dodOwners.length > 1) {
+      const narrowed = dodOwners.filter((taskId) => pathOwners.has(taskId));
+      if (narrowed.length === 1) return narrowed[0] ?? null;
+      return null;
+    }
+    const pathIds = [...pathOwners];
+    return pathIds.length === 1 ? (pathIds[0] ?? null) : null;
+  };
+  const owners = paths.map((path) => ({ path, taskId: ownerOf(path) }));
+  const allOwned = owners.every((entry) => entry.taskId !== null);
+  if (!allOwned) return { paths: owners, taskIds: [] };
+  const taskIds = plan.tasks
+    .map((task) => task.id)
+    .filter((taskId) => owners.some((entry) => entry.taskId === taskId));
+  return { paths: owners, taskIds };
 }
 
 const verifyReportProblems = (report: VerifyReport): string[] => [

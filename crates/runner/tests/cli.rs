@@ -517,6 +517,7 @@ async fn mcp_over_stdio_answers_list_and_call() {
             repo_root,
             role: None,
             skills: catalogue,
+            intent_verify: false,
         },
     );
     let server = McpServer::bind(Arc::clone(&registry)).await.unwrap();

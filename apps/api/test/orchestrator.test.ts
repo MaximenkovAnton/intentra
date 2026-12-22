@@ -86,7 +86,7 @@ const PLAN: Plan = {
       id: 'orchestrator-api',
       title: 'Orchestrator API',
       spec: 'Implement the orchestrator services.',
-      paths: ['apps/api/src/orchestrator'],
+      paths: ['apps/api/src/orchestrator', 'apps/api/test/intents-api.test.ts'],
       acceptance: ['AC-1', 'AC-2'],
       dependsOn: [],
       reviewLens: 'code-reviewer',
@@ -100,7 +100,7 @@ const PLAN_TWO: Plan = {
       id: 'orchestrator-jobs',
       title: 'Job queue',
       spec: 'Implement the job queue.',
-      paths: ['apps/api/src/orchestrator/jobs.ts'],
+      paths: ['apps/api/src/orchestrator/jobs.ts', 'apps/api/test/intents-api.test.ts'],
       acceptance: ['AC-1'],
       dependsOn: [],
       reviewLens: 'code-reviewer',
@@ -117,13 +117,48 @@ const PLAN_TWO: Plan = {
   ],
 };
 
+const CONCURRENT_VERIFY_PLAN: Plan = {
+  tasks: [
+    {
+      id: 'verify-alpha',
+      title: 'Alpha task',
+      spec: 'Implement the alpha task.',
+      paths: ['apps/api/src/alpha'],
+      acceptance: ['AC-1'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'feature-delivery',
+    },
+    {
+      id: 'verify-beta',
+      title: 'Beta task',
+      spec: 'Implement the beta task.',
+      paths: ['apps/api/src/beta'],
+      acceptance: ['AC-2'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'feature-delivery',
+    },
+    {
+      id: 'verify-gamma',
+      title: 'Gamma task',
+      spec: 'Implement the gamma task after alpha.',
+      paths: ['apps/api/src/gamma'],
+      acceptance: ['AC-3'],
+      dependsOn: ['verify-alpha'],
+      reviewLens: 'code-reviewer',
+      workflow: 'feature-delivery',
+    },
+  ],
+};
+
 const MIXED_PLAN: Plan = {
   tasks: [
     {
       id: 'mixed-feature',
       title: 'Feature delivery',
       spec: 'Implement the feature through the full build prompt.',
-      paths: ['apps/api/src/feature'],
+      paths: ['apps/api/src/feature', 'apps/api/test/intents-api.test.ts'],
       acceptance: ['AC-1'],
       dependsOn: [],
       reviewLens: 'code-reviewer',
@@ -133,7 +168,7 @@ const MIXED_PLAN: Plan = {
       id: 'mixed-quickfix',
       title: 'Quick fix',
       spec: 'Make the smallest change.',
-      paths: ['apps/api/src/quickfix'],
+      paths: ['apps/api/src/quickfix', 'apps/api/test/intents-api.test.ts'],
       acceptance: ['AC-1'],
       dependsOn: [],
       reviewLens: 'code-reviewer',
@@ -143,7 +178,7 @@ const MIXED_PLAN: Plan = {
       id: 'mixed-bugfix',
       title: 'Bugfix',
       spec: 'Reproduce the bug, then fix it.',
-      paths: ['apps/api/src/bugfix'],
+      paths: ['apps/api/src/bugfix', 'apps/api/test/intents-api.test.ts'],
       acceptance: ['AC-1'],
       dependsOn: [],
       reviewLens: 'code-reviewer',
@@ -1765,6 +1800,223 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
   );
 
   it(
+    'routes a rejected verify edit to the owning task or the whole plan when no task owns it',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const seedDods = async (intent: IntentRow): Promise<void> => {
+        const [spec] = await harness.db.select().from(specs).where(eq(specs.intentId, intent.id));
+        if (spec === undefined) throw new Error('intent has no spec');
+        const [requirementOne] = await harness.db
+          .insert(requirements)
+          .values({ specId: spec.id, acId: 'AC-1', text: 'The job queue works', kind: 'functional', status: 'open' })
+          .returning();
+        const [requirementTwo] = await harness.db
+          .insert(requirements)
+          .values({ specId: spec.id, acId: 'AC-2', text: 'The stage machine works', kind: 'functional', status: 'open' })
+          .returning();
+        if (requirementOne === undefined || requirementTwo === undefined) {
+          throw new Error('requirement insert returned no row');
+        }
+        await harness.db.insert(dodRows).values([
+          {
+            requirementId: requirementOne.id,
+            testRef: 'apps/api/src/orchestrator/jobs.ts::job queue test',
+            probe: null,
+            status: 'pending',
+          },
+          {
+            requirementId: requirementTwo.id,
+            testRef:
+              'apps/api/test/orchestrator.test.ts::routes a rejected verify edit to the owning task or the whole plan when no task owns it',
+            probe: null,
+            status: 'pending',
+          },
+        ]);
+      };
+      const runToIntentVerify = async (
+        intent: IntentRow,
+        runnerName: string,
+      ): Promise<{ mock: MockRunner; jobId: string }> => {
+        await seedDods(intent);
+        const mock = await connectRunner(cookie, runnerName, {
+          ...HELLO,
+          parallelJobs: true,
+          maxConcurrentJobs: 3,
+        });
+        await harness.app.orchestrator.startBuild(intent);
+        const buildOne = await offerFor(mock, 'build');
+        const buildTwo = await offerFor(mock, 'build');
+        const buildFiles = [
+          { path: 'apps/api/src/orchestrator/jobs.ts', status: 'modified', additions: 3, deletions: 1 },
+          { path: 'apps/api/src/orchestrator/flow.ts', status: 'modified', additions: 2, deletions: 1 },
+        ];
+        for (const [index, jobId] of [buildOne, buildTwo].entries()) {
+          mock.send({
+            type: 'job.diff_summary',
+            seq: 1,
+            jobId,
+            files: [buildFiles[index] ?? buildFiles[0]],
+          });
+          mock.send({ type: 'job.result', seq: 2, jobId, status: 'succeeded', result: {} });
+        }
+        const verifyOne = await offerFor(mock, 'verify');
+        const verifyTwo = await offerFor(mock, 'verify');
+        for (const jobId of [verifyOne, verifyTwo]) {
+          mock.send({
+            type: 'job.result',
+            seq: 1,
+            jobId,
+            status: 'succeeded',
+            result: { gates: [{ criterion: 'build', status: 'pass', durationMs: 5 }] },
+          });
+        }
+        const reviewOne = await offerFor(mock, 'review');
+        const reviewTwo = await offerFor(mock, 'review');
+        for (const jobId of [reviewOne, reviewTwo]) {
+          mock.send({ type: 'job.verdict', seq: 1, jobId, role: 'review', decision: 'approve' });
+          mock.send({ type: 'job.result', seq: 2, jobId, status: 'succeeded' });
+        }
+        const intentVerify = await offerFor(mock, 'verify');
+        const intentVerifyPayload = jobPayloadOf(await currentJob(intentVerify));
+        expect(intentVerifyPayload.taskId).toBeUndefined();
+        expect(intentVerifyPayload.planTasks).toEqual(
+          PLAN_TWO.tasks.map((task) => ({ id: task.id, paths: task.paths })),
+        );
+        return { mock, jobId: intentVerify };
+      };
+
+      // A rejected edit owned through the task paths or a DoD test file goes back to that task.
+      const ownedIntent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      const owned = await runToIntentVerify(ownedIntent, 'dsh-reject-owned');
+      const rejectedPaths = ['apps/api/src/orchestrator/flow.ts', 'apps/api/test/orchestrator.test.ts'];
+      owned.mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: owned.jobId,
+        status: 'failed',
+        error: 'the intent verify changed files outside the mechanical whitelist',
+        result: {
+          rejection: {
+            rejectedPaths,
+            reason: 'intent verify changed files outside the mechanical whitelist',
+          },
+          report: { gates: [{ criterion: 'build', status: 'pass', durationMs: 5 }], claims: [], dodRows: [] },
+        },
+      });
+      const reworkBuild = await offerFor(owned.mock, 'build');
+      const reworkPayload = jobPayloadOf(await currentJob(reworkBuild));
+      expect(reworkPayload.taskId).toBe('orchestrator-flow');
+      expect(reworkPayload.prompt).toContain('apps/api/src/orchestrator/flow.ts');
+      expect(reworkPayload.prompt).toContain('apps/api/test/orchestrator.test.ts');
+      const [reworkJob] = await harness.db.select().from(jobs).where(eq(jobs.id, reworkBuild));
+      if (reworkJob === undefined || reworkJob.stageId === null) throw new Error('rework job is missing');
+      const reworkStageJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, reworkJob.stageId));
+      expect(reworkStageJobs.map((job) => jobPayloadOf(job).taskId)).toEqual(['orchestrator-flow']);
+      const [ownedVerify] = await harness.db.select().from(jobs).where(eq(jobs.id, owned.jobId));
+      expect(ownedVerify?.status).toBe('failed');
+      const [ownedVerifyStage] = await harness.db
+        .select()
+        .from(stages)
+        .where(eq(stages.id, ownedVerify?.stageId ?? ''));
+      expect(ownedVerifyStage?.status).toBe('failed');
+      expect(ownedVerifyStage?.error).toContain('apps/api/test/orchestrator.test.ts');
+      const ownedFindings = await harness.db
+        .select()
+        .from(findings)
+        .where(eq(findings.intentId, ownedIntent.id));
+      expect(ownedFindings).toHaveLength(1);
+      expect(ownedFindings[0]).toMatchObject({
+        role: 'verify',
+        acId: 'AC-2',
+        severity: 'blocking',
+        class: 'scope',
+        status: 'open',
+        jobId: owned.jobId,
+      });
+      expect(ownedFindings[0]?.evidence).toContain('apps/api/src/orchestrator/flow.ts');
+      const [ownedIntentRow] = await harness.db.select().from(intents).where(eq(intents.id, ownedIntent.id));
+      expect(ownedIntentRow?.status).toBe('building');
+      const cancelled = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${ownedIntent.id}/cancel`,
+        headers: cookie,
+      });
+      expect(cancelled.statusCode).toBe(200);
+      owned.mock.close();
+      await expect
+        .poll(() => harness.app.orchestrator.hub.online(owned.mock.runnerId), { timeout: 3000 })
+        .toBe(false);
+
+      // A rejected edit no plan task owns has no task routing and returns the whole plan.
+      const unownedIntent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      const unowned = await runToIntentVerify(unownedIntent, 'dsh-reject-unowned');
+      unowned.mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: unowned.jobId,
+        status: 'failed',
+        error: 'the intent verify changed files outside the mechanical whitelist',
+        result: {
+          rejectedPaths: ['unowned/change.txt'],
+          summary: 'intent verify rejected non-mechanical edits: unowned/change.txt',
+        },
+      });
+      const wholePlanBuilds = [await offerFor(unowned.mock, 'build'), await offerFor(unowned.mock, 'build')];
+      const wholePlanTaskIds = await Promise.all(
+        wholePlanBuilds.map(async (jobId) => jobPayloadOf(await currentJob(jobId)).taskId),
+      );
+      expect(wholePlanTaskIds.sort()).toEqual(['orchestrator-flow', 'orchestrator-jobs']);
+      const [unownedVerify] = await harness.db.select().from(jobs).where(eq(jobs.id, unowned.jobId));
+      expect(unownedVerify?.status).toBe('failed');
+      if (unownedVerify?.stageId === null || unownedVerify?.stageId === undefined) {
+        throw new Error('verify job has no stage');
+      }
+      const [unownedVerifyStage] = await harness.db
+        .select()
+        .from(stages)
+        .where(eq(stages.id, unownedVerify.stageId));
+      expect(unownedVerifyStage?.status).toBe('failed');
+      expect(unownedVerifyStage?.error).toContain('unowned/change.txt');
+      const unownedFindings = await harness.db
+        .select()
+        .from(findings)
+        .where(eq(findings.intentId, unownedIntent.id));
+      expect(unownedFindings).toHaveLength(1);
+      expect(unownedFindings[0]).toMatchObject({
+        role: 'verify',
+        acId: null,
+        severity: 'blocking',
+        class: 'scope',
+        status: 'open',
+      });
+      expect(unownedFindings[0]?.requirement).toContain('unowned/change.txt');
+      expect(unownedFindings[0]?.evidence).toBe('unowned/change.txt');
+      const [wholePlanBuild] = await harness.db
+        .select()
+        .from(jobs)
+        .where(eq(jobs.id, wholePlanBuilds[0] ?? ''));
+      if (wholePlanBuild?.stageId === null || wholePlanBuild?.stageId === undefined) {
+        throw new Error('whole-plan rework has no stage');
+      }
+      const wholePlanStageJobs = await harness.db
+        .select()
+        .from(jobs)
+        .where(eq(jobs.stageId, wholePlanBuild.stageId));
+      expect(wholePlanStageJobs.map((job) => jobPayloadOf(job).taskId).sort()).toEqual([
+        'orchestrator-flow',
+        'orchestrator-jobs',
+      ]);
+      const unownedCancelled = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${unownedIntent.id}/cancel`,
+        headers: cookie,
+      });
+      expect(unownedCancelled.statusCode).toBe(200);
+    },
+    60_000,
+  );
+
+  it(
     'fails the verify job when the report has a problem',
     async () => {
       const { owner, project, cookie } = await setupProject();
@@ -2173,6 +2425,186 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       await expect(mock.next(300)).rejects.toThrow(/timeout/);
     },
     30_000,
+  );
+
+  // The runner-core config test proves that the default hello capacity is 3. This test connects
+  // with that advertised capacity to prove the centre keeps two batch slots and one reserve slot.
+  it(
+    'runs two independent task verify jobs at once with default concurrency three',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, CONCURRENT_VERIFY_PLAN);
+      const mock = await connectRunner(cookie, 'dsh-default-three', {
+        ...HELLO,
+        parallelJobs: true,
+        maxConcurrentJobs: 3,
+      });
+      expect(harness.app.orchestrator.hub.sessions()[0]?.capacity).toBe(3);
+      await harness.app.orchestrator.startBuild(intent);
+
+      const firstBuild = await nextOffer(mock);
+      const secondBuild = await nextOffer(mock);
+      expect(firstBuild.stage).toBe('build');
+      expect(secondBuild.stage).toBe('build');
+      const firstBuildTask = jobPayloadOf(await currentJob(firstBuild.jobId)).taskId;
+      const secondBuildTask = jobPayloadOf(await currentJob(secondBuild.jobId)).taskId;
+      expect(new Set([firstBuildTask, secondBuildTask])).toEqual(
+        new Set(['verify-alpha', 'verify-beta']),
+      );
+      mock.send({ type: 'job.accept', jobId: firstBuild.jobId });
+      mock.send({ type: 'job.accept', jobId: secondBuild.jobId });
+
+      const jobRows = async (): Promise<readonly JobRow[]> =>
+        harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+      const rowsWhileBuilding = await jobRows();
+      const gammaBuild = rowsWhileBuilding.find(
+        (row) => JobPayloadSchema.parse(row.payload).taskId === 'verify-gamma',
+      );
+      if (gammaBuild === undefined) throw new Error('dependent build job is missing');
+      expect(JobPayloadSchema.parse(gammaBuild.payload).dependsOn).toEqual(['verify-alpha']);
+      expect(gammaBuild.status).toBe('queued');
+      const verifyJobsFor = async (taskId: string): Promise<readonly JobRow[]> =>
+        (await jobRows()).filter((row) => {
+          const payload = JobPayloadSchema.parse(row.payload);
+          return payload.kind === 'verify' && payload.taskId === taskId;
+        });
+      expect(await verifyJobsFor('verify-gamma')).toHaveLength(0);
+      await expect(mock.next(300)).rejects.toThrow(/timeout/);
+
+      const completeBuild = async (
+        offer: { readonly jobId: string },
+        taskId: string | undefined,
+      ): Promise<{ readonly jobId: string; readonly stage: string }> => {
+        if (taskId === undefined) throw new Error('build job has no task id');
+        mock.send({
+          type: 'job.diff_summary',
+          seq: 1,
+          jobId: offer.jobId,
+          files: [{ path: `apps/api/src/${taskId.replace('verify-', '')}.ts`, status: 'modified', additions: 1, deletions: 0 }],
+        });
+        mock.send({ type: 'job.result', seq: 2, jobId: offer.jobId, status: 'succeeded', result: {} });
+        const verify = await nextOffer(mock);
+        expect(verify.stage).toBe('verify');
+        expect(jobPayloadOf(await currentJob(verify.jobId)).taskId).toBe(taskId);
+        mock.send({ type: 'job.accept', jobId: verify.jobId });
+        return verify;
+      };
+      const firstVerify = await completeBuild(firstBuild, firstBuildTask);
+      const secondVerify = await completeBuild(secondBuild, secondBuildTask);
+
+      const verifyRows = await Promise.all(
+        [firstVerify.jobId, secondVerify.jobId].map(async (jobId) => currentJob(jobId)),
+      );
+      const verifyPayloads = verifyRows.map((row) => jobPayloadOf(row));
+      expect(verifyPayloads.map((payload) => payload.kind)).toEqual(['verify', 'verify']);
+      expect(new Set(verifyPayloads.map((payload) => payload.taskId))).toEqual(
+        new Set(['verify-alpha', 'verify-beta']),
+      );
+      expect(new Set([firstVerify.jobId, secondVerify.jobId]).size).toBe(2);
+      await expect
+        .poll(() => harness.app.orchestrator.hub.sessions()[0]?.activeJobs.length)
+        .toBe(2);
+      expect(harness.app.orchestrator.hub.sessions()[0]?.capacity).toBe(3);
+      expect(await verifyJobsFor('verify-gamma')).toHaveLength(0);
+      await expect(mock.next(300)).rejects.toThrow(/timeout/);
+
+      const [interactiveIntent] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          workspaceId: project.workspaceId,
+          title: 'Interactive reserve',
+          statement: 'A discussion keeps the interactive slot free from batch work',
+          status: 'clarifying',
+          createdBy: owner.id,
+        })
+        .returning();
+      if (interactiveIntent === undefined) throw new Error('interactive intent insert returned no row');
+      const [interactiveJob] = await harness.db
+        .insert(jobs)
+        .values({
+          intentId: interactiveIntent.id,
+          stageId: null,
+          runtime: 'test',
+          lane: 'interactive',
+          status: 'queued',
+          payload: {
+            kind: 'discuss',
+            prompt: 'Answer while two batch verifies run',
+            context: '',
+            limits: { timeoutSeconds: 3600 },
+            dependsOn: [],
+            gateCriteria: [],
+          },
+          nextAttemptAt: new Date(Date.now() - 1_000),
+        })
+        .returning();
+      if (interactiveJob === undefined) throw new Error('interactive job insert returned no row');
+      await harness.app.orchestrator.dispatch();
+      const interactiveOffer = await nextOffer(mock);
+      expect(interactiveOffer.jobId).toBe(interactiveJob.id);
+      expect(interactiveOffer.stage).toBe('discuss');
+      await expect
+        .poll(() => harness.app.orchestrator.hub.sessions()[0]?.activeJobs.length)
+        .toBe(3);
+      mock.send({ type: 'job.accept', jobId: interactiveOffer.jobId });
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: interactiveOffer.jobId,
+        status: 'succeeded',
+        result: { summary: 'used the interactive reserve slot' },
+      });
+      await expect.poll(async () => (await currentJob(interactiveJob.id)).status).toBe('succeeded');
+      await expect
+        .poll(() => harness.app.orchestrator.hub.sessions()[0]?.activeJobs.length)
+        .toBe(2);
+
+      const alphaVerify = verifyRows.find(
+        (row) => jobPayloadOf(row).taskId === 'verify-alpha',
+      );
+      if (alphaVerify === undefined) throw new Error('alpha verify job is missing');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: alphaVerify.id,
+        status: 'succeeded',
+        result: { gates: [{ criterion: 'build', status: 'pass', durationMs: 5 }] },
+      });
+      const gammaBuildOffer = await nextOffer(mock);
+      expect(gammaBuildOffer.stage).toBe('build');
+      expect(jobPayloadOf(await currentJob(gammaBuildOffer.jobId)).taskId).toBe('verify-gamma');
+      mock.send({ type: 'job.accept', jobId: gammaBuildOffer.jobId });
+      expect(await verifyJobsFor('verify-gamma')).toHaveLength(0);
+      await expect(mock.next(300)).rejects.toThrow(/timeout/);
+
+      mock.send({
+        type: 'job.diff_summary',
+        seq: 1,
+        jobId: gammaBuildOffer.jobId,
+        files: [{ path: 'apps/api/src/gamma.ts', status: 'modified', additions: 1, deletions: 0 }],
+      });
+      mock.send({
+        type: 'job.result',
+        seq: 2,
+        jobId: gammaBuildOffer.jobId,
+        status: 'succeeded',
+        result: {},
+      });
+      const gammaVerifyOffer = await nextOffer(mock);
+      expect(gammaVerifyOffer.stage).toBe('verify');
+      const gammaVerifyPayload = jobPayloadOf(await currentJob(gammaVerifyOffer.jobId));
+      expect(gammaVerifyPayload.taskId).toBe('verify-gamma');
+      expect(gammaVerifyPayload.dependsOn).toEqual(['verify-alpha']);
+      mock.send({ type: 'job.accept', jobId: gammaVerifyOffer.jobId });
+      const cancelled = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/cancel`,
+        headers: cookie,
+      });
+      expect(cancelled.statusCode).toBe(200);
+    },
+    40_000,
   );
 
   it(

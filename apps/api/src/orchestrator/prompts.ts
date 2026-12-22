@@ -10,6 +10,9 @@ import {
 import { cardLines } from '../prompts/templates.js';
 import { TASK_WORKFLOWS } from '../workflows/catalog.js';
 
+const NO_COMMIT_POLICY =
+  'Leave commits to the runner: this stage requires no git commit and no other git write command; the runner commits the worktree.';
+
 export const BUILD_VERIFICATION_POLICY = [
   'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: the intent verify runs them once on the merged branch after review. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.',
   LONG_OUTPUT_POLICY,
@@ -237,6 +240,10 @@ export function planPrompt(
     'You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.',
     'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow, and a spec that states the observable result, the files it may touch, the command that proves it and the gate it must leave green.',
     'A task whose change spans concerns one lens would miss names `reviewers` with several lenses; every reviewer runs as its own job and the task passes only when all of them approve. `reviewLens` still holds the first lens.',
+    'Each task owns its DoD tests: the DoD files its task verify checks must lie inside the task paths and not in a dependency task\'s paths; a task verify never checks a file owned by another task.',
+    'Do not split small dependent docs or tests work into a separate task: keep docs and DoD tests for a behaviour change in the task that changes the behaviour. A separate docs, research or tests task is allowed only when it is independent or depends on another task only for setup and does not cover that task\'s changed behaviour.',
+    'Recommend one reviewer for small docs, research and test-authoring tasks; the planner chooses reviewers and the validator sets no hard reviewer cap.',
+    NO_COMMIT_POLICY,
     `Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.`,
     'Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.',
     `Choose stack only from this list: ${choiceList(options.stacks ?? [], '(none — omit stack)')}.`,
@@ -245,7 +252,7 @@ export function planPrompt(
     '## Project expectations',
     'The plan carries the project expectations, not only the tasks: the gates that must be green at accept (build, tests, lint, format and the architecture tests), the documents the delivery owes (a date-named ADR, docs/architecture/, docs/capabilities/, AGENTS.md), the architecture test that holds each boundary the change touches, and the isolated environment the tests need.',
     'Every task spec names the part it owns: the observable result, the files it may touch, the command that proves it, the gate it must leave green, the documents it updates, and how its tests isolate themselves. A task without that is not executable.',
-    'Route a document the delivering task can ship inside that task; plan a separate docs task only when the documents need their own diff or their own reviewer.',
+    'Route a document the delivering task can ship inside that task; plan a separate docs task only when it is independent or depends on another task only for setup and does not cover that task\'s changed behaviour.',
     'Plan one proof per result: the task verify runs only the linters, the typecheck and the unit tests that cover the changed lines, while the intent verify runs the full suite, e2e and architecture tests once on the merged intent branch. A build task runs only the linter and the tests its change touches. Two tasks that run the same proof on the same worktree are one task.',
     ...(options.quickFix === true
       ? [
@@ -302,7 +309,8 @@ export function buildPrompt(
     options.variant === 'quick-fix'
       ? 'You are the build agent for Intentra. Make the smallest change that satisfies the task; do not refactor or extend beyond it.'
       : 'You are the build agent for Intentra. Implement the task in the repository worktree.',
-    'Return a commit, a diff summary and a link through job.diff_summary and job.link.',
+    'Return a diff summary and a link through job.diff_summary and job.link.',
+    NO_COMMIT_POLICY,
     'Do not return file contents or logs: the centre stores statuses, metadata and summaries only.',
     '',
     '## Verification',
@@ -367,6 +375,7 @@ export function reviewPrompt(
   const lens = options.lens ?? task.reviewLens;
   const lines = [
     `You are the review lens "${lens}" for Intentra. ${opening}`,
+    NO_COMMIT_POLICY,
     'Review only the changed files listed below. Another task reviews its own changes; report a finding outside this list only when it is caused by this task.',
     'The build stage runs only the linter and the tests its change touches: do not re-run the full suite here, it runs once at the intent verify stage.',
     LONG_OUTPUT_POLICY,
@@ -439,7 +448,8 @@ export function taskReproducePrompt(
 ): string {
   const lines = [
     'You are the reproduce agent for Intentra. Reproduce the reported behaviour before anyone writes a fix.',
-    'Commit at least one file: a repro note or a failing test.',
+    'Change at least one file: a repro note or a failing test.',
+    NO_COMMIT_POLICY,
     TEST_ISOLATION_POLICY,
     LONG_OUTPUT_POLICY,
     'Do not implement the fix.',
@@ -459,7 +469,8 @@ export function testAuthoringPrompt(
     'Every test must be able to fail: prove it against the current code or a stub before returning.',
     TEST_ISOLATION_POLICY,
     LONG_OUTPUT_POLICY,
-    'Return a commit and a diff summary through job.diff_summary and job.link.',
+    'Return a diff summary and a link through job.diff_summary and job.link.',
+    NO_COMMIT_POLICY,
     ...taskPromptBody(task, specMd, options),
   ];
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
@@ -473,7 +484,8 @@ export function taskResearchPrompt(
   const lines = [
     "You are the research agent for Intentra. Answer this task's question from the code and the repository, then write the report.",
     LONG_OUTPUT_POLICY,
-    "Write and commit exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today's date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.",
+    "Write exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today's date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.",
+    NO_COMMIT_POLICY,
     'End the result with a summary under 2 KB; that summary is stored with the task.',
     'Change no other file.',
     ...taskPromptBody(task, specMd, options),
@@ -487,7 +499,8 @@ export function docsPrompt(
   options: ReproducePromptOptions = {},
 ): string {
   const lines = [
-    'You are the documentation agent for Intentra. Write the documentation this task names and commit it.',
+    'You are the documentation agent for Intentra. Write the documentation this task names.',
+    NO_COMMIT_POLICY,
     'Change only the files the task paths name; do not change product code.',
     'An ADR is docs/adr/YYYY-MM-DD-topic.md with the heading # YYYY-MM-DD: Topic: the date is the decision date, there are no sequential numbers, two decisions made on one day get distinct topic slugs, and a reference uses the file name.',
     'Return a summary of what you documented through job.result.',
@@ -515,6 +528,7 @@ export function verifyPrompt(
     task === undefined
       ? [
           'Verify the whole intent on the merged intent branch. The runner has already synced the branch with the workspace base; do not rebase or merge branches yourself.',
+          NO_COMMIT_POLICY,
           'Rebuild the project and run the full unit and integration suite, e2e and architecture tests in the worktree, then call submit_report with:',
           reportShape,
           'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
@@ -527,6 +541,7 @@ export function verifyPrompt(
         ]
       : [
           `Verify task ${task.id} ("${task.title}") on its own branch. The branch holds only this task's work; the intent branch does not have it until this verify passes.`,
+          NO_COMMIT_POLICY,
           'Run only the light checks on this task change: the linters and typecheck, and the unit tests that cover the changed lines. Do not run the full unit and integration suite, e2e, architecture or database tests; the intent verify runs them once on the merged branch. Use the changed files to pick the tests; a test that used to pass and now fails is a reason to fail this verify.',
           'Check the task against its spec and acceptance: every DoD row of this task, its files and scope, the documents it owes, and no security blocker in the changed lines (secrets, auth bypass, missing validation at a trust boundary, injection, unsafe HTML or SQL, a vulnerable dependency). Report the security check as a claim and a blocker as a contradicted claim or a failed DoD row.',
           'Do not modify files in this verify: it judges the branch, and the orchestrator sends a failed task back to the stage that produced its work.',
@@ -632,7 +647,8 @@ export function researchPrompt(card: IntentCard, options: ResearchPromptOptions)
   const lines = [
     'You are the research agent for Intentra. Answer the question of this intent from the code and the repository, then write the report.',
     LONG_OUTPUT_POLICY,
-    'Write and commit exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today\'s date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.',
+    'Write exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today\'s date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.',
+    NO_COMMIT_POLICY,
     'End the result with a summary under 2 KB; that summary is stored with the intent.',
     'Change no other file.',
     '',
@@ -661,7 +677,8 @@ export function researchPrompt(card: IntentCard, options: ResearchPromptOptions)
 export function reproducePrompt(card: IntentCard, options: ReproducePromptOptions = {}): string {
   const lines = [
     'You are the reproduce agent for Intentra. Reproduce the reported behaviour before anyone writes a fix.',
-    'Commit at least one file: a repro note or a failing test.',
+    'Change at least one file: a repro note or a failing test.',
+    NO_COMMIT_POLICY,
     TEST_ISOLATION_POLICY,
     LONG_OUTPUT_POLICY,
     'Do not implement the fix.',
@@ -691,6 +708,7 @@ export function documentReviewPrompt(
 ): string {
   const lines = [
     'You are the document reviewer for Intentra. Review the committed research report against the intent card.',
+    NO_COMMIT_POLICY,
     'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
     'A changed verdict sends the intent back to the research stage. Approve only when the report answers the intent and every previous blocking finding.',
     '',

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { FindingInput, Plan, PlanTask } from '@intentra/contracts';
+import type { FindingInput, Plan, PlanTask, SpecBundle } from '@intentra/contracts';
+import { resolveRejectionRouting } from '../src/orchestrator/verify.js';
 import { critiqueSpec } from '../src/spec/critic.js';
 import { validatePlan } from '../src/spec/plan.js';
 import { formatOnlyTestRefChecker, knownTestRefChecker } from '../src/spec/test-refs.js';
@@ -351,5 +352,329 @@ describe('project-bound plan validation', () => {
       task({ id: 'web', acceptance: ['AC-1'], projectId: scope[1]?.id }),
     );
     expect(validatePlan(plan, new Set(['AC-1']), scope)).toEqual([]);
+  });
+});
+
+describe('plan DoD ownership and task granularity', () => {
+  it('rejects a task verify that needs a DoD file of a dependency or outside its paths', () => {
+    const dodRows = [
+      { acId: 'AC-1', testRef: 'apps/api/test/feature.test.ts::proves the feature' },
+      { acId: 'AC-2', testRef: 'apps/api/test/api.test.ts::proves the API' },
+      { acId: 'AC-3', testRef: 'apps/api/test/docs.test.ts::proves the docs' },
+    ];
+    const criteria = new Set(['AC-1', 'AC-2', 'AC-3']);
+    const rejected = planOf(
+      task({ id: 'api', acceptance: ['AC-1'], paths: ['apps/api/test'] }),
+      task({
+        id: 'tests',
+        acceptance: ['AC-2'],
+        paths: ['apps/api/test'],
+        dependsOn: ['api'],
+        spec: 'Proof command: pnpm exec vitest run apps/api/test/api.test.ts',
+      }),
+      task({ id: 'web', acceptance: ['AC-3'], paths: ['apps/web/src'] }),
+    );
+    const findings = validatePlan(rejected, criteria, [], undefined, { dodRows });
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'contradiction',
+          severity: 'blocking',
+          requirement: expect.stringContaining(
+            'Plan task "tests" verify requires DoD file "apps/api/test/api.test.ts" owned by dependency task "api"',
+          ),
+          evidence: 'apps/api/test/api.test.ts',
+          requiredChange: expect.stringContaining('overlapping DoD check'),
+        }),
+        expect.objectContaining({
+          class: 'contradiction',
+          severity: 'blocking',
+          requirement: expect.stringContaining('Plan task "web" verify requires DoD file "apps/api/test/docs.test.ts" outside its paths'),
+          evidence: 'apps/api/test/docs.test.ts',
+          requiredChange: expect.stringContaining('"web" paths'),
+        }),
+      ]),
+    );
+    expect(
+      findings.find((item) => item.requirement.includes('Plan task "tests"'))?.requirement,
+    ).toContain('owned by dependency task "api"');
+
+    const specOnly = planOf(
+      task({
+        id: 'feature',
+        acceptance: ['AC-1'],
+        paths: ['apps/api/src'],
+        spec: 'Proof command: pnpm exec vitest run apps/api/test/feature.test.ts',
+      }),
+    );
+    expect(validatePlan(specOnly, new Set(['AC-1']))).toEqual([
+      expect.objectContaining({
+        class: 'contradiction',
+        severity: 'blocking',
+        requirement: expect.stringContaining('Plan task "feature" verify requires DoD file "apps/api/test/feature.test.ts" outside its paths'),
+        requiredChange: expect.stringContaining('apps/api/test/feature.test.ts'),
+      }),
+    ]);
+
+    const accepted = planOf(
+      task({ id: 'feature', acceptance: ['AC-1'], paths: ['apps/api/test/feature.test.ts'] }),
+      task({ id: 'api-docs', acceptance: ['AC-2'], paths: ['apps/api/test/api.test.ts'] }),
+      task({ id: 'web-docs', acceptance: ['AC-3'], paths: ['apps/api/test/docs.test.ts'] }),
+    );
+    expect(validatePlan(accepted, criteria, [], undefined, { dodRows })).toEqual([]);
+  });
+
+  it('rejects a separate docs or tests task that covers a dependency behaviour change and accepts a dependent setup-only docs task', () => {
+    const dodRows = [
+      { acId: 'AC-1', testRef: 'apps/api/test/feature.test.ts::proves the feature' },
+      { acId: 'AC-2', testRef: 'apps/api/test/feature.test.ts::proves the tests' },
+      { acId: 'AC-3', testRef: 'scripts/setup.test.ts::proves setup' },
+      { acId: 'AC-4', testRef: 'docs/setup.md::documents setup' },
+      { acId: 'AC-5', testRef: 'docs/research/report.md::documents research' },
+      { acId: 'AC-6', testRef: 'apps/api/test/extra.test.ts::proves extra tests' },
+      { acId: 'AC-7', testRef: null },
+      { acId: 'AC-8', testRef: 'apps/api/test/setup-smoke.test.ts::proves setup smoke' },
+    ];
+    const feature = task({
+      id: 'feature',
+      acceptance: ['AC-1'],
+      paths: ['apps/api/src/feature.ts', 'apps/api/test/feature.test.ts'],
+    });
+    const docsSplit = task({
+      id: 'docs',
+      workflow: 'docs',
+      title: 'Document the feature',
+      acceptance: ['AC-1'],
+      paths: ['apps/api/test/feature.test.ts'],
+      dependsOn: ['feature'],
+    });
+    const testsSplit = task({
+      id: 'extra-tests',
+      workflow: 'test-authoring',
+      acceptance: ['AC-2'],
+      paths: ['apps/api/test/feature.test.ts'],
+      dependsOn: ['feature'],
+    });
+
+    const docsFindings = validatePlan(planOf(feature, docsSplit), new Set(['AC-1']), [], undefined, { dodRows });
+    expect(docsFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'scope',
+          severity: 'blocking',
+          requirement: expect.stringContaining('Plan task "docs" depends on "feature" and covers its changed behaviour'),
+          evidence: 'dependency feature',
+          requiredChange: expect.stringContaining('Merge "docs" into "feature"'),
+        }),
+      ]),
+    );
+
+    const testsFindings = validatePlan(
+      planOf(feature, testsSplit),
+      new Set(['AC-1', 'AC-2']),
+      [],
+      undefined,
+      { dodRows },
+    );
+    expect(testsFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'scope',
+          severity: 'blocking',
+          requirement: expect.stringContaining('Plan task "extra-tests" depends on "feature" and covers its changed behaviour'),
+          requiredChange: expect.stringContaining('Merge "extra-tests" into "feature"'),
+        }),
+      ]),
+    );
+
+    const sharedFeature = task({
+      id: 'feature',
+      acceptance: ['AC-1', 'AC-7'],
+      paths: ['apps/api/src/feature.ts', 'apps/api/test/feature.test.ts'],
+    });
+    const docsWithFeatureWorkflow = task({
+      id: 'docs-workflow',
+      workflow: 'feature-delivery',
+      title: 'Document the feature',
+      acceptance: ['AC-7'],
+      paths: ['docs/feature.md'],
+      dependsOn: ['feature'],
+    });
+    const docsWorkflowFindings = validatePlan(
+      planOf(sharedFeature, docsWithFeatureWorkflow),
+      new Set(['AC-1', 'AC-7']),
+      [],
+      undefined,
+      { dodRows },
+    );
+    expect(docsWorkflowFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'scope',
+          severity: 'blocking',
+          requirement: expect.stringContaining(
+            'Plan task "docs-workflow" depends on "feature" and covers its changed behaviour',
+          ),
+          evidence: 'dependency feature',
+          requiredChange: expect.stringContaining('Merge "docs-workflow" into "feature"'),
+        }),
+      ]),
+    );
+
+    const researchSplit = task({
+      id: 'research-split',
+      workflow: 'research',
+      title: 'Research the feature',
+      acceptance: ['AC-7'],
+      paths: ['docs/research/feature.md'],
+      dependsOn: ['feature'],
+    });
+    const researchFindings = validatePlan(
+      planOf(sharedFeature, researchSplit),
+      new Set(['AC-1', 'AC-7']),
+      [],
+      undefined,
+      { dodRows },
+    );
+    expect(researchFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'scope',
+          severity: 'blocking',
+          requirement: expect.stringContaining(
+            'Plan task "research-split" depends on "feature" and covers its changed behaviour',
+          ),
+          evidence: 'dependency feature',
+          requiredChange: expect.stringContaining('Merge "research-split" into "feature"'),
+        }),
+      ]),
+    );
+
+    const setup = task({
+      id: 'setup',
+      acceptance: ['AC-3'],
+      paths: ['scripts/setup.test.ts'],
+    });
+    const setupDocs = task({
+      id: 'setup-docs',
+      workflow: 'docs',
+      title: 'Document setup',
+      acceptance: ['AC-4'],
+      paths: ['docs/setup.md'],
+      dependsOn: ['setup'],
+    });
+    const setupTests = task({
+      id: 'setup-tests',
+      workflow: 'test-authoring',
+      title: 'Add setup smoke tests',
+      acceptance: ['AC-8'],
+      paths: ['apps/api/test/setup-smoke.test.ts'],
+      dependsOn: ['setup'],
+    });
+    const independentResearch = task({
+      id: 'research',
+      workflow: 'research',
+      acceptance: ['AC-5'],
+      paths: ['docs/research/report.md'],
+    });
+    const independentTests = task({
+      id: 'extra-tests',
+      workflow: 'test-authoring',
+      acceptance: ['AC-6'],
+      paths: ['apps/api/test/extra.test.ts'],
+    });
+    const accepted = planOf(setup, setupDocs, setupTests, independentResearch, independentTests);
+    expect(
+      validatePlan(accepted, new Set(['AC-3', 'AC-4', 'AC-5', 'AC-6', 'AC-8']), [], undefined, {
+        dodRows,
+      }),
+    ).toEqual([]);
+  });
+
+  it('resolves rejection routing with the same DoD file mapping as plan validation', () => {
+    const plan = planOf(
+      task({
+        id: 'feature',
+        acceptance: ['AC-1'],
+        paths: ['apps/api/src/feature.ts', 'apps/api/test/feature.test.ts'],
+        spec: 'Proof: feature.test.ts::proves the feature',
+      }),
+      task({
+        id: 'shared-area',
+        title: 'Shared test area',
+        acceptance: ['AC-2'],
+        paths: ['apps/api/test'],
+      }),
+    );
+    expect(validatePlan(plan, new Set(['AC-1', 'AC-2']))).toEqual([]);
+    const specId = '00000000-0000-4000-8000-000000000001';
+    const requirementId = '00000000-0000-4000-8000-000000000002';
+    const bundle: SpecBundle = {
+      spec: {
+        id: specId,
+        intentId: '00000000-0000-4000-8000-000000000003',
+        version: 1,
+        bodyMd: '# Intent: feature',
+        status: 'approved',
+        sha256: 'a'.repeat(64),
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      requirements: [
+        {
+          id: requirementId,
+          specId,
+          acId: 'AC-1',
+          text: 'The feature works',
+          kind: 'functional',
+          status: 'open',
+          projectIds: [],
+          projectKeys: [],
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000004',
+          specId,
+          acId: 'AC-2',
+          text: 'The shared area stays green',
+          kind: 'functional',
+          status: 'open',
+          projectIds: [],
+          projectKeys: [],
+        },
+      ],
+      dodRows: [
+        {
+          id: '00000000-0000-4000-8000-000000000005',
+          requirementId,
+          testRef: null,
+          probe: 'pnpm --filter @intentra/api exec vitest run test/spec.test.ts',
+          status: 'pending',
+          projectIds: [],
+          projectKeys: [],
+        },
+      ],
+    };
+    expect(
+      resolveRejectionRouting(plan, bundle, ['apps/api/test/feature.test.ts']),
+    ).toEqual({
+      paths: [{ path: 'apps/api/test/feature.test.ts', taskId: 'feature' }],
+      taskIds: ['feature'],
+    });
+  });
+
+  it('resolves rejection routing through the same DoD file mapping as plan validation', () => {
+    const plan = planOf(
+      task({
+        id: 'feature',
+        acceptance: ['AC-1'],
+        paths: ['apps/api/test', 'apps/api/test/foo.test.ts'],
+        spec: 'Definition of done: `foo.test.ts`',
+      }),
+      task({ id: 'other', acceptance: ['AC-2'], paths: ['apps/api/test'] }),
+    );
+    expect(validatePlan(plan, new Set(['AC-1', 'AC-2']))).toEqual([]);
+    expect(resolveRejectionRouting(plan, null, ['apps/api/test/foo.test.ts'])).toEqual({
+      paths: [{ path: 'apps/api/test/foo.test.ts', taskId: 'feature' }],
+      taskIds: ['feature'],
+    });
   });
 });

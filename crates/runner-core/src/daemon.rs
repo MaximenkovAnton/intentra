@@ -13,7 +13,7 @@ use crate::git;
 use crate::index::Index;
 use crate::protocol::{JobFindings, JobSpecMessage, JobVerdict, RunnerMessage};
 use crate::util::{random_token, validate_job_id};
-use crate::verify::{self, Claim, GateSpec};
+use crate::verify::{self, Claim, GateSpec, ProducedFile};
 
 pub const MAX_SKILLS: usize = 20;
 pub const MAX_SKILL_TITLE_CHARS: usize = 200;
@@ -50,6 +50,13 @@ pub struct JobTools {
     pub evidence_dir: PathBuf,
     pub role: Option<String>,
     pub skills: Vec<SkillMaterial>,
+    pub intent_verify: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratorAttestation {
+    pub command: Vec<String>,
+    pub files: Vec<ProducedFile>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -75,6 +82,7 @@ pub struct Registry {
     outbox: Mutex<Option<mpsc::Sender<RunnerMessage>>>,
     next_seq: Mutex<HashMap<String, u64>>,
     reports: Mutex<HashMap<String, JobReport>>,
+    generated: Mutex<HashMap<String, Vec<GeneratorAttestation>>>,
 }
 
 impl Registry {
@@ -118,6 +126,7 @@ impl Registry {
 
     pub fn register(&self, job_id: &str, tools: JobTools) -> String {
         let token = random_token();
+        self.generated.lock().expect("registry lock").remove(job_id);
         self.jobs.lock().expect("registry lock").insert(
             job_id.to_string(),
             RegisteredJob {
@@ -132,6 +141,31 @@ impl Registry {
         self.jobs.lock().expect("registry lock").remove(job_id);
         self.next_seq.lock().expect("registry lock").remove(job_id);
         self.reports.lock().expect("registry lock").remove(job_id);
+        self.generated.lock().expect("registry lock").remove(job_id);
+    }
+
+    pub fn record_generated(&self, job_id: &str, command: &[String], files: Vec<ProducedFile>) {
+        if files.is_empty() {
+            return;
+        }
+        self.generated
+            .lock()
+            .expect("registry lock")
+            .entry(job_id.to_string())
+            .or_default()
+            .push(GeneratorAttestation {
+                command: command.to_vec(),
+                files,
+            });
+    }
+
+    pub fn generated_attestations(&self, job_id: &str) -> Vec<GeneratorAttestation> {
+        self.generated
+            .lock()
+            .expect("registry lock")
+            .get(job_id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn tools(&self, job_id: &str) -> Option<JobTools> {
@@ -313,9 +347,30 @@ pub async fn call_tool(
         "gate_run" => {
             let spec: GateSpec = serde_json::from_value(args.clone())
                 .map_err(|error| format!("invalid gate_run arguments: {error}"))?;
-            let outcome = verify::run_gate(&tools.worktree, &spec)
-                .await
-                .map_err(|error| error.to_string())?;
+            let outcome = if tools.intent_verify
+                && let Some(paths) =
+                    crate::job::documented_generator_outputs(&tools.worktree, &spec.command)
+            {
+                let before = crate::job::snapshot_generated_paths(&tools.worktree, &paths);
+                let mut outcome =
+                    verify::run_gate_with_cache_policy(&tools.worktree, &spec, None, true)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                if outcome.status == "passed" {
+                    let after = crate::job::snapshot_generated_paths(&tools.worktree, &paths);
+                    outcome.produced_files = crate::job::produced_generated_files(&before, &after);
+                    registry.record_generated(
+                        &tools.job_id,
+                        &spec.command,
+                        outcome.produced_files.clone(),
+                    );
+                }
+                outcome
+            } else {
+                verify::run_gate_with_policy(&tools.worktree, &spec, tools.intent_verify)
+                    .await
+                    .map_err(|error| error.to_string())?
+            };
             verify::record_gate(&tools.evidence_dir, &outcome)
                 .map_err(|error| error.to_string())?;
             serde_json::to_value(outcome).map_err(|error| error.to_string())
@@ -608,14 +663,30 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "gate_run",
-            "description": "Run one project gate in the worktree; returns exit status and a 4KB output tail.",
+            "description": "Run one project gate in the worktree, or independent test packages concurrently with isolated ports and databases; returns exit status and a 4KB output tail.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "criterion": {"type": "string"},
                     "command": {"type": "array", "items": {"type": "string"}, "minItems": 1},
                     "cwd": {"type": "string"},
-                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400}
+                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+                    "inputPaths": {"type": "array", "items": {"type": "string"}},
+                    "env": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "packages": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "command": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                                "cwd": {"type": "string"},
+                                "env": {"type": "object", "additionalProperties": {"type": "string"}}
+                            },
+                            "required": ["name", "command"],
+                            "additionalProperties": false
+                        }
+                    }
                 },
                 "required": ["criterion", "command"],
                 "additionalProperties": false
@@ -881,6 +952,7 @@ mod tests {
             repo_root,
             role: None,
             skills: Vec::new(),
+            intent_verify: false,
         };
         (dir, tools)
     }
@@ -1070,6 +1142,15 @@ mod tests {
             skill_load["inputSchema"]["properties"]["slug"]["type"],
             "string"
         );
+        let gate_run = array
+            .iter()
+            .find(|definition| definition["name"] == "gate_run")
+            .expect("gate_run is declared");
+        let properties = &gate_run["inputSchema"]["properties"];
+        assert_eq!(properties["inputPaths"]["type"], "array");
+        assert_eq!(properties["inputPaths"]["items"]["type"], "string");
+        assert_eq!(properties["env"]["type"], "object");
+        assert_eq!(properties["env"]["additionalProperties"]["type"], "string");
     }
 
     #[test]

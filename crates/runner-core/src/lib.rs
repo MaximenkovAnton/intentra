@@ -1,14 +1,17 @@
 pub mod adapter;
 pub mod adapters;
+pub mod cache;
 pub mod config;
 pub mod daemon;
 pub mod git;
 pub mod index;
 pub mod job;
 pub mod mcp;
+pub mod packages;
 pub mod protocol;
 pub mod register;
 pub mod state;
+pub mod store;
 pub mod telemetry;
 pub mod token;
 pub mod transport;

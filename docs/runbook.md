@@ -149,7 +149,7 @@ Create `~/.intentra/config.toml` (see [`development/adapters.md`](development/ad
 server_url = "ws://<public-host>/api/runners/ws"
 token_path = "~/.intentra/token"
 allow_roots = ["/path/to/projects"]
-max_concurrent_jobs = 1
+max_concurrent_jobs = 3
 
 [update]
 enabled = true
@@ -166,10 +166,38 @@ provider = "deepseek-official"
 model = "deepseek-flash"
 ```
 
-`max_concurrent_jobs` bounds how many jobs the runner works on at once. The centre fills it up to
-that number when the runner advertises the isolation capability, and every job runs in its own
-worktree and branch, so independent build tasks and review lenses overlap. Keep it at 1 when the
-machine cannot host several agent sessions at the same time.
+`max_concurrent_jobs` bounds how many jobs the runner works on at once. The default
+`max_concurrent_jobs` is 3 and the runner advertises it to the centre in hello. With the default
+20% workspace reservation the centre keeps two batch slots and one interactive reserve slot, so
+two independent task verify jobs of one build pass run at once while a dependent task verify
+waits for its dependency. The centre fills it up to that number when the runner advertises the
+isolation capability, and every job runs in its own worktree and branch, so independent build
+tasks and review lenses overlap. An explicit value overrides the default; keep it at 1 or 2 when
+the machine cannot host several agent sessions at the same time.
+
+The runner commits the worktree; a job result carries a structured `commitMessage`, a non-empty
+structured message wins over the trimmed summary, and the task label is the fallback only when
+both are blank. Every stage prompt requires no git commit and the agent sandbox rejects writes to
+`.git`.
+
+The runner prepares `node_modules` in every job worktree from a shared pnpm store outside the
+worktree with `pnpm install --offline --frozen-lockfile`. The store is populated from the lockfile
+by an online install before jobs start; no manual symlink or `/tmp` store copy is used, and no
+`.pnpm-store` enters the commit. A package missing from the store fails the job with an explicit
+missing-package error and no symlink fallback; refresh the store online from the lockfile and
+retry.
+
+The gate cache lives outside the worktree, is not committed and persists across verify jobs,
+retries and runner restarts. The key is the hash of files in the gate's declared input paths, the
+command, the working directory and the exact environment passed to the gate. A passing gate with
+a matching key is reused, failed gates always rerun, and after a tree change only gates whose
+declared input paths contain a changed file plus gates with no declared input paths rerun; a
+command, directory or passed-environment change invalidates that gate.
+
+Full intent verify runs independent test packages in parallel with isolated ports and databases.
+The verify report records each package's start and end time, at least two packages overlap, no
+two simultaneously running packages share a port or database, and the combined result equals the
+sequential result.
 
 The model credential stays on the runner. Two routes work:
 
@@ -223,7 +251,25 @@ and offline path are in [`operations/updates.md`](operations/updates.md).
 4. Approve the plan (1–2 build tasks) and let the runner execute them: the
    runner creates a worktree, the DSH adapter edits code and tests, gates run,
    the runner reports status, claims, verdicts and a diff summary.
-5. Verify, review (no blocking findings), then accept in the UI. The episode and
+   Plan validation enforces task ownership of DoD files: each task owns its DoD files, the DoD
+   files its task verify checks must lie inside its task paths and not in a dependency task's
+   paths, and a DoD file outside its paths or owned by a dependency task is a blocking finding.
+   The plan validator rejects a dependent docs, research or tests task when its acceptance
+   criteria or DoD cover a dependency's changed behaviour; an independent task or a setup-only
+   dependent task stays valid. The planner recommends one reviewer for small docs, research and
+   test-authoring tasks; the validator sets no hard reviewer cap.
+5. Verify, review (no blocking findings), then accept in the UI. Before intent verify the runner
+   fetches origin/main and merges it into the intent branch through the existing resolver; a fetch
+   or merge failure fails verify for retry with no fallback to the local base. A pull request that
+   conflicts with `origin/main` catches up through the same fetch-and-merge sync before intent
+   verify; an unresolved conflict fails verify for retry. Intent verify may
+   change only the mechanical whitelist: files produced by a documented project generator command
+   run during verify and files changed by resolving a merge conflict. A snapshot or e2e asset
+   counts only when the documented generator produced it; a hand edit is a test edit and is
+   rejected. Any other edit fails verify, leaves the intent branch tip unchanged and routes the
+   rejected edit to the owning task; when no plan task owns the file, verify fails without task
+   routing and returns the whole plan. A failing e2e gate is retried once and both attempts are
+   recorded without changing timeout settings or timeout files. The episode and
    decisions are written to FalkorDB/Qdrant; the second intent finds them with
    memory search, and a changed file marks the claim stale while the critic
    stops using it.
@@ -240,7 +286,11 @@ pnpm -w e2e
 ```
 
 The API integration tests run against `TEST_DATABASE_URL` and skip when it is
-unset; Playwright runs the mocked suites in `apps/web/e2e`.
+unset; Playwright runs the mocked suites in `apps/web/e2e`. A diff that changes a browser-visible
+surface, a mocked API response consumed by a web e2e spec, or an e2e spec also runs
+`pnpm -w e2e`; a visual surface or baseline change also runs `pnpm -w e2e:visual`; a PWA asset,
+service worker, manifest or push behaviour change also runs `pnpm -w e2e:pwa`. When no such file
+changes, the affected e2e set is empty.
 
 ## 8. Restore
 

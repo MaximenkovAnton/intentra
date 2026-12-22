@@ -39,7 +39,7 @@ const PLAN: Plan = {
       id: 'no-code-in-central',
       title: 'Runner code boundary',
       spec: 'Prove the centre never stores runner code.',
-      paths: ['apps/api/src/orchestrator'],
+      paths: ['apps/api/src/orchestrator', 'apps/api/test/intents-api.test.ts'],
       acceptance: ['AC-1', 'AC-2'],
       dependsOn: [],
       reviewLens: 'code-reviewer',

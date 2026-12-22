@@ -1,6 +1,13 @@
 import { Buffer } from 'node:buffer';
 import type { FindingInput, Plan, PlanTask } from '@intentra/contracts';
 import { WorkflowNotFoundError, workflowForTaskId } from '../workflows/catalog.js';
+import {
+  normalizeAcId,
+  normalizePath,
+  pathCoveredBy,
+  taskDodFilesByTask,
+  type DodFileRow,
+} from './dod-files.js';
 
 export const PLAN_MAX_TASKS = 10;
 export const PLAN_TASK_SPEC_MAX_BYTES = 8 * 1024;
@@ -49,11 +56,79 @@ export interface PlanScopeProject {
   readonly key: string;
 }
 
+export type PlanDodRow = DodFileRow;
+
+export interface PlanValidationContext {
+  readonly dodRows?: readonly PlanDodRow[];
+}
+
+type SpecialTaskKind = 'docs' | 'research' | 'tests';
+
+const SPECIAL_WORKFLOWS: Readonly<Record<string, SpecialTaskKind>> = {
+  docs: 'docs',
+  research: 'research',
+  'test-authoring': 'tests',
+};
+
+const specialTaskKind = (task: PlanTask): SpecialTaskKind | null => {
+  const workflowKind = task.workflow === undefined ? undefined : SPECIAL_WORKFLOWS[task.workflow];
+  if (workflowKind !== undefined) return workflowKind;
+  const label = `${task.id} ${task.title}`.toLowerCase();
+  if (/\b(?:docs?|documentation|readme|adr|guide|guides|changelog)\b/.test(label)) return 'docs';
+  if (/\b(?:research|investigation)\b/.test(label)) return 'research';
+  if (/\b(?:tests?|testing|qa|test-authoring)\b/.test(label)) return 'tests';
+  const paths = task.paths.map(normalizePath).filter((path) => path !== '');
+  if (paths.length > 0 && paths.every((path) => path === 'docs' || path.startsWith('docs/'))) {
+    return paths.some((path) => path.includes('research')) ? 'research' : 'docs';
+  }
+  if (
+    paths.length > 0 &&
+    paths.every(
+      (path) =>
+        /(?:^|\/)(?:tests?|__tests__|e2e)(?:\/|$)/.test(path) || /\.(?:test|spec)\.[A-Za-z0-9]+$/.test(path),
+    )
+  ) {
+    return 'tests';
+  }
+  return null;
+};
+
+const dependencyIdsOf = (task: PlanTask, byId: ReadonlyMap<string, PlanTask>): ReadonlySet<string> => {
+  const result = new Set<string>();
+  const pending = [...task.dependsOn];
+  while (pending.length > 0) {
+    const id = pending.pop();
+    if (id === undefined || id === task.id || result.has(id)) continue;
+    result.add(id);
+    const dependency = byId.get(id);
+    if (dependency !== undefined) pending.push(...dependency.dependsOn);
+  }
+  return result;
+};
+
+const coversDependencyChange = (
+  task: PlanTask,
+  dependency: PlanTask,
+  dodFiles: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean => {
+  const dependencyAc = new Set(dependency.acceptance.map(normalizeAcId));
+  if (task.acceptance.some((acId) => dependencyAc.has(normalizeAcId(acId)))) return true;
+  const taskFiles = dodFiles.get(task.id) ?? new Set<string>();
+  const dependencyFiles = dodFiles.get(dependency.id) ?? new Set<string>();
+  const dependencyPaths = dependency.paths.map(normalizePath).filter((path) => path !== '' && path !== '.');
+  for (const file of taskFiles) {
+    if (dependencyFiles.has(file)) return true;
+    if (dependencyPaths.some((path) => pathCoveredBy(file, path))) return true;
+  }
+  return false;
+};
+
 export function validatePlan(
   plan: Plan,
   acIds: ReadonlySet<string>,
   scope: readonly PlanScopeProject[] = [],
   intentWorkflow?: string,
+  context: PlanValidationContext = {},
 ): readonly FindingInput[] {
   const findings: FindingInput[] = [];
   const byId = new Map<string, PlanTask>();
@@ -220,6 +295,71 @@ export function validatePlan(
         evidence: cycle.join(' -> '),
         requiredChange: 'Break the cycle',
       }),
+    );
+  }
+
+  const uniqueTasks = [...byId.values()];
+  const dodFilesByTask = taskDodFilesByTask(uniqueTasks, context.dodRows ?? []);
+  const dependencyIdsByTask = new Map<string, ReadonlySet<string>>();
+  for (const task of uniqueTasks) {
+    dependencyIdsByTask.set(task.id, dependencyIdsOf(task, byId));
+  }
+
+  for (const task of uniqueTasks) {
+    const taskPaths = task.paths.map(normalizePath).filter((path) => path !== '');
+    const dependencyIds = dependencyIdsByTask.get(task.id) ?? new Set<string>();
+    for (const file of dodFilesByTask.get(task.id) ?? []) {
+      const dependencyOwner = [...dependencyIds].find((dependencyId) => {
+        const dependency = byId.get(dependencyId);
+        if (dependency === undefined) return false;
+        if ((dodFilesByTask.get(dependency.id) ?? new Set<string>()).has(file)) return true;
+        return dependency.paths.some((path) => pathCoveredBy(file, path));
+      });
+      if (dependencyOwner !== undefined) {
+        findings.push(
+          finding(
+            'contradiction',
+            `Plan task "${task.id}" verify requires DoD file "${file}" owned by dependency task "${dependencyOwner}"`,
+            {
+              evidence: file,
+              requiredChange: `Move "${file}" to the task that owns it or remove the overlapping DoD check from "${task.id}"`,
+            },
+          ),
+        );
+        continue;
+      }
+      if (!taskPaths.some((path) => pathCoveredBy(file, path))) {
+        findings.push(
+          finding(
+            'contradiction',
+            `Plan task "${task.id}" verify requires DoD file "${file}" outside its paths`,
+            {
+              evidence: file,
+              requiredChange: `Add "${file}" to "${task.id}" paths or move the DoD check to the task that owns it`,
+            },
+          ),
+        );
+      }
+    }
+  }
+
+  for (const task of uniqueTasks) {
+    if (specialTaskKind(task) === null || task.dependsOn.length === 0) continue;
+    const dependencyIds = dependencyIdsByTask.get(task.id) ?? new Set<string>();
+    const offendingDependency = [...dependencyIds].find((dependencyId) => {
+      const dependency = byId.get(dependencyId);
+      return dependency !== undefined && coversDependencyChange(task, dependency, dodFilesByTask);
+    });
+    if (offendingDependency === undefined) continue;
+    findings.push(
+      finding(
+        'scope',
+        `Plan task "${task.id}" depends on "${offendingDependency}" and covers its changed behaviour`,
+        {
+          evidence: `dependency ${offendingDependency}`,
+          requiredChange: `Merge "${task.id}" into "${offendingDependency}" or make "${task.id}" independent of its changed behaviour`,
+        },
+      ),
     );
   }
 

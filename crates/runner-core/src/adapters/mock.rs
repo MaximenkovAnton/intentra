@@ -160,6 +160,7 @@ impl AgentAdapter for MockAdapter {
                     output_tokens: Some(1),
                 },
                 links: Vec::new(),
+                commit_message: None,
             })
         })
     }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { JobResult } from '../src/index.js';
 import {
   AgentRefSchema,
   CenterToRunnerMessageSchema,
@@ -158,6 +159,48 @@ describe('runner WS protocol', () => {
     expect(result).toBeDefined();
     const withoutSeq = Object.fromEntries(Object.entries(result ?? {}).filter(([key]) => key !== 'seq'));
     expect(RunnerToCenterMessageSchema.safeParse(withoutSeq).success).toBe(true);
+  });
+
+  it('accepts a job result with and without commitMessage', () => {
+    const withoutMessage = RunnerToCenterMessageSchema.parse(fixture('job-result.json'));
+    if (withoutMessage.type !== 'job.result') throw new Error('job-result.json must be a job.result');
+    expect(withoutMessage.commitMessage).toBeUndefined();
+    const withMessage = RunnerToCenterMessageSchema.parse({
+      type: 'job.result',
+      jobId: JOB_ID,
+      status: 'succeeded',
+      result: { summary: 'ok' },
+      commitMessage: 'Add structured commit message',
+    } satisfies JobResult);
+    if (withMessage.type !== 'job.result') throw new Error('payload must parse as a job.result');
+    expect(withMessage.commitMessage).toBe('Add structured commit message');
+  });
+
+  it.each([
+    ['absent', undefined, undefined],
+    ['blank', '   ', '   '],
+    ['non-empty', 'Ship the commit contract', 'Ship the commit contract'],
+  ] as const)('keeps an %s commitMessage distinct in a job result', (_name, commitMessage, expected) => {
+    const payload: Record<string, unknown> = {
+      type: 'job.result',
+      jobId: JOB_ID,
+      status: 'succeeded',
+    };
+    if (commitMessage !== undefined) payload.commitMessage = commitMessage;
+    const message = RunnerToCenterMessageSchema.parse(payload);
+    if (message.type !== 'job.result') throw new Error('payload must parse as a job.result');
+    expect(message.commitMessage).toBe(expected);
+  });
+
+  it('rejects a non-string commitMessage', () => {
+    expect(
+      RunnerToCenterMessageSchema.safeParse({
+        type: 'job.result',
+        jobId: JOB_ID,
+        status: 'succeeded',
+        commitMessage: 42,
+      }).success,
+    ).toBe(false);
   });
 
   it('accepts the center answer with the escalation option and rejects an empty one', () => {

@@ -1,5 +1,5 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use regex::Regex;
@@ -19,6 +19,7 @@ use crate::protocol::{
     JobDiffEntry, JobDiffSummary, JobLink, JobOffer, JobResult, JobResultStatus, JobStatus,
     JobStatusMessage, RunnerMessage,
 };
+use crate::store::{PnpmStore, StoreError};
 use crate::util::{self, slug, validate_job_id};
 use crate::verify;
 
@@ -170,20 +171,39 @@ fn merge_allowed(kind: Option<&str>, report: Option<&Value>) -> bool {
     }
 }
 
+fn payload_task_id(payload: &Value) -> Option<&str> {
+    payload
+        .get("taskId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|task| !task.is_empty())
+}
+
 /// A task verify judges a build's branch and must leave its bytes alone. An intent verify, which
-/// carries no task id, runs on the intent branch and may commit a cross-task integration fix.
+/// carries no task id, runs on the intent branch and may commit only mechanical edits.
 fn is_task_verify(payload: &Value) -> bool {
     payload.get("kind").and_then(Value::as_str) == Some("verify")
-        && payload.get("taskId").and_then(Value::as_str).is_some()
+        && payload_task_id(payload).is_some()
+}
+
+fn is_intent_verify(payload: &Value) -> bool {
+    payload.get("kind").and_then(Value::as_str) == Some("verify")
+        && payload_task_id(payload).is_none()
 }
 
 const TASK_VERIFY_MODIFIED_WORKTREE: &str =
     "the task verify modified the worktree; a task verify only checks the branch";
+const AGENT_DOT_GIT_WRITE: &str =
+    "the agent attempted to write to .git; only the runner commits the worktree";
+const INTENT_VERIFY_REJECTED_EDIT: &str =
+    "the intent verify changed files outside the mechanical whitelist";
 
 #[derive(Default)]
 struct FinishOutcome {
     result: Option<Value>,
     task_verify_modified: bool,
+    intent_verify_rejected: bool,
+    commit_message: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -211,6 +231,8 @@ pub struct JobManager {
     host: Arc<RunnerHost>,
     state: Mutex<JobState>,
     merge_locks: MergeLocks,
+    pnpm_store: Option<PnpmStore>,
+    store_lock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -264,6 +286,28 @@ impl JobManager {
         mcp: Arc<McpServer>,
         host: Arc<RunnerHost>,
     ) -> Arc<JobManager> {
+        Self::build(config, adapters, mcp, host, None)
+    }
+
+    /// Build a manager with an explicit shared pnpm store. The default store lives under the
+    /// repository's `.intentra/` directory, outside every worktree and excluded from commits.
+    pub fn with_pnpm_store(
+        config: ExecutorConfig,
+        adapters: AdapterRegistry,
+        mcp: Arc<McpServer>,
+        host: Arc<RunnerHost>,
+        store: PnpmStore,
+    ) -> Arc<JobManager> {
+        Self::build(config, adapters, mcp, host, Some(store))
+    }
+
+    fn build(
+        config: ExecutorConfig,
+        adapters: AdapterRegistry,
+        mcp: Arc<McpServer>,
+        host: Arc<RunnerHost>,
+        pnpm_store: Option<PnpmStore>,
+    ) -> Arc<JobManager> {
         Arc::new(JobManager {
             config,
             adapters,
@@ -271,7 +315,22 @@ impl JobManager {
             host,
             state: Mutex::new(JobState::default()),
             merge_locks: Mutex::new(HashMap::new()),
+            pnpm_store,
+            store_lock: tokio::sync::Mutex::new(()),
         })
+    }
+
+    fn pnpm_store_for(&self, repo_root: &Path) -> PnpmStore {
+        self.pnpm_store
+            .clone()
+            .unwrap_or_else(|| PnpmStore::for_repo(repo_root))
+    }
+
+    async fn prepare_pnpm_store(&self, repo_root: &Path) -> Result<PnpmStore, StoreError> {
+        let store = self.pnpm_store_for(repo_root);
+        let _guard = self.store_lock.lock().await;
+        store.ensure_populated(repo_root).await?;
+        Ok(store)
     }
 
     fn merge_lock(&self, root: &std::path::Path, integration: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -515,21 +574,94 @@ impl JobManager {
             status: JobStatus::Running,
             detail: None,
         }));
-        if accepted.sync_base
+        let intent_verify = is_intent_verify(&offer.payload);
+        if intent_verify {
+            let base = match accepted.repo.fetch_origin_main() {
+                Ok(base) => base,
+                Err(error) => {
+                    let error = format!("cannot fetch origin/main: {error}");
+                    tracing::warn!(job = %offer.job_id, error = %error, "origin sync failed");
+                    emit(RunnerMessage::JobResult(JobResult {
+                        job_id: offer.job_id.clone(),
+                        seq: None,
+                        status: JobResultStatus::Failed,
+                        result: None,
+                        error: Some(error),
+                        commit_message: None,
+                    }));
+                    return;
+                }
+            };
+            let integration = accepted
+                .integration_branch
+                .as_deref()
+                .unwrap_or(accepted.work_branch.as_str());
+            if let Err(error) = self
+                .sync_base(&offer, &accepted, integration, &base, "origin/main")
+                .await
+            {
+                tracing::warn!(job = %offer.job_id, error = %error, "origin sync failed");
+                emit(RunnerMessage::JobResult(JobResult {
+                    job_id: offer.job_id.clone(),
+                    seq: None,
+                    status: JobResultStatus::Failed,
+                    result: None,
+                    error: Some(error),
+                    commit_message: None,
+                }));
+                return;
+            }
+        } else if accepted.sync_base
             && let (Isolation::Task, Some(integration)) =
                 (accepted.isolation, accepted.integration_branch.as_deref())
-            && let Err(error) = self.sync_base(&offer, &accepted, integration).await
         {
-            tracing::warn!(job = %offer.job_id, error = %error, "base sync failed");
-            emit(RunnerMessage::JobResult(JobResult {
-                job_id: offer.job_id.clone(),
-                seq: None,
-                status: JobResultStatus::Failed,
-                result: None,
-                error: Some(error),
-            }));
-            return;
+            let base = match accepted.repo.head() {
+                Ok(base) => base,
+                Err(error) => {
+                    let error = format!("cannot resolve the base: {error}");
+                    tracing::warn!(job = %offer.job_id, error = %error, "base sync failed");
+                    emit(RunnerMessage::JobResult(JobResult {
+                        job_id: offer.job_id.clone(),
+                        seq: None,
+                        status: JobResultStatus::Failed,
+                        result: None,
+                        error: Some(error),
+                        commit_message: None,
+                    }));
+                    return;
+                }
+            };
+            if let Err(error) = self
+                .sync_base(&offer, &accepted, integration, &base, "base")
+                .await
+            {
+                tracing::warn!(job = %offer.job_id, error = %error, "base sync failed");
+                emit(RunnerMessage::JobResult(JobResult {
+                    job_id: offer.job_id.clone(),
+                    seq: None,
+                    status: JobResultStatus::Failed,
+                    result: None,
+                    error: Some(error),
+                    commit_message: None,
+                }));
+                return;
+            }
         }
+        let pnpm_store = match self.prepare_pnpm_store(&accepted.repo.root).await {
+            Ok(store) => store,
+            Err(error) => {
+                tracing::warn!(job = %offer.job_id, error = %error, "pnpm store preparation failed");
+                emit(RunnerMessage::JobResult(JobResult {
+                    job_id: offer.job_id.clone(),
+                    seq: None,
+                    status: JobResultStatus::Failed,
+                    result: None,
+                    error: Some(error.to_string()),
+                    commit_message: None,
+                }));
+                return;
+            }
+        };
         let created = match (accepted.isolation, accepted.integration_branch.as_deref()) {
             (Isolation::Task, Some(integration)) => {
                 accepted.repo.ensure_branch(integration).and_then(|()| {
@@ -558,10 +690,23 @@ impl JobManager {
                     status: JobResultStatus::Failed,
                     result: None,
                     error: Some(error.to_string()),
+                    commit_message: None,
                 }));
                 return;
             }
         };
+        if let Err(error) = worktree.prepare_node_modules(&pnpm_store).await {
+            tracing::warn!(job = %offer.job_id, error = %error, "worktree pnpm setup failed");
+            emit(RunnerMessage::JobResult(JobResult {
+                job_id: offer.job_id.clone(),
+                seq: None,
+                status: JobResultStatus::Failed,
+                result: None,
+                error: Some(error.to_string()),
+                commit_message: None,
+            }));
+            return;
+        }
         let evidence_dir = match verify::evidence_dir(&accepted.repo.root, &offer.job_id) {
             Ok(dir) => dir,
             Err(error) => {
@@ -571,10 +716,38 @@ impl JobManager {
                     status: JobResultStatus::Failed,
                     result: None,
                     error: Some(error.to_string()),
+                    commit_message: None,
                 }));
                 return;
             }
         };
+        let git_guard = match worktree.git_guard() {
+            Ok(guard) => guard,
+            Err(error) => {
+                emit(RunnerMessage::JobResult(JobResult {
+                    job_id: offer.job_id.clone(),
+                    seq: None,
+                    status: JobResultStatus::Failed,
+                    result: None,
+                    error: Some(error.to_string()),
+                    commit_message: None,
+                }));
+                return;
+            }
+        };
+        if intent_verify && let Err(error) = capture_generator_baseline(&worktree.path) {
+            let _ = worktree.restore_git_guard(&git_guard);
+            tracing::warn!(job = %offer.job_id, error = %error, "generator baseline failed");
+            emit(RunnerMessage::JobResult(JobResult {
+                job_id: offer.job_id.clone(),
+                seq: None,
+                status: JobResultStatus::Failed,
+                result: None,
+                error: Some(error),
+                commit_message: None,
+            }));
+            return;
+        }
         let role = match offer.stage.as_str() {
             "spec_critic" => Some("spec-critic".to_string()),
             "review" => Some("review".to_string()),
@@ -584,9 +757,10 @@ impl JobManager {
             job_id: offer.job_id.clone(),
             worktree: worktree.path.clone(),
             repo_root: accepted.repo.root.clone(),
-            evidence_dir,
+            evidence_dir: evidence_dir.clone(),
             role,
             skills: accepted.skills.clone(),
+            intent_verify,
         };
         let token = self.mcp.registry.register(&offer.job_id, tools);
         let spec = JobSpec {
@@ -634,6 +808,7 @@ impl JobManager {
                         study: None,
                         usage: crate::adapter::Usage::default(),
                         links: Vec::new(),
+                        commit_message: None,
                     }),
                 )
             }
@@ -647,6 +822,7 @@ impl JobManager {
                     study: None,
                     usage: crate::adapter::Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 }),
             ),
             None => {
@@ -659,18 +835,50 @@ impl JobManager {
         } else {
             None
         };
-        let (summary, finish_failed, task_verify_modified) =
-            match self.finish_job(&offer, &accepted, &worktree, result).await {
-                Ok(outcome) => (outcome.result, false, outcome.task_verify_modified),
-                Err(finish) => {
-                    status = JobResultStatus::Failed;
-                    error = Some(finish.to_string());
-                    (None, true, false)
+        let mut agent_wrote_git = false;
+        match worktree.git_guard_changed(&git_guard) {
+            Ok(true) => {
+                let _ = worktree.restore_git_guard(&git_guard);
+                agent_wrote_git = true;
+            }
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(job = %offer.job_id, error = %error, "cannot check .git writes");
+                let _ = worktree.restore_git_guard(&git_guard);
+                agent_wrote_git = true;
+            }
+        }
+        let (summary, finish_failed, task_verify_modified, intent_verify_rejected, commit_message) =
+            if agent_wrote_git {
+                status = JobResultStatus::Failed;
+                error = Some(AGENT_DOT_GIT_WRITE.to_string());
+                (None, true, false, false, None)
+            } else {
+                match self
+                    .finish_job(&offer, &accepted, &worktree, &evidence_dir, result)
+                    .await
+                {
+                    Ok(outcome) => (
+                        outcome.result,
+                        false,
+                        outcome.task_verify_modified,
+                        outcome.intent_verify_rejected,
+                        outcome.commit_message,
+                    ),
+                    Err(finish) => {
+                        status = JobResultStatus::Failed;
+                        error = Some(finish.to_string());
+                        (None, true, false, false, None)
+                    }
                 }
             };
         if task_verify_modified {
             status = JobResultStatus::Failed;
             error = Some(TASK_VERIFY_MODIFIED_WORKTREE.to_string());
+        }
+        if intent_verify_rejected {
+            status = JobResultStatus::Failed;
+            error = Some(INTENT_VERIFY_REJECTED_EDIT.to_string());
         }
         emit(RunnerMessage::JobResult(JobResult {
             job_id: offer.job_id.clone(),
@@ -678,9 +886,11 @@ impl JobManager {
             status,
             result: summary,
             error,
+            commit_message,
         }));
         self.mcp.registry.unregister(&offer.job_id);
         self.host.forget(&offer.job_id);
+        clear_generator_baseline(&worktree.path);
         if !accepted.rework && !finish_failed {
             let _ = accepted.repo.worktree_remove(&worktree);
         }
@@ -691,33 +901,92 @@ impl JobManager {
         offer: &JobOffer,
         accepted: &AcceptedOffer,
         worktree: &Worktree,
+        evidence_dir: &Path,
         result: Option<AgentResult>,
     ) -> Result<FinishOutcome, GitError> {
         let Some(agent) = result else {
             return Ok(FinishOutcome::default());
         };
-        // The agent may commit its own work, so the branch tip, not the result of this call, is
-        // what the job produced. A task verify only judges the build's bytes: it must not create a
-        // commit and must leave the branch at the build's tip.
+        // A task verify only judges the build's bytes: it must not create a commit and must leave
+        // the branch at the build's tip. An intent verify may commit only mechanical edits: files
+        // a documented generator produced during verify. The runner commits the worktree itself.
         let task_verify = is_task_verify(&offer.payload);
+        let intent_verify = is_intent_verify(&offer.payload);
         let task_verify_modified = task_verify && worktree.has_uncommitted_changes()?;
+        let mut report = self.mcp.registry.take_report(&offer.job_id);
+        if intent_verify {
+            enrich_report_with_gates(&mut report, evidence_dir);
+        }
+        let generator_violation = if intent_verify {
+            take_generator_violation(&worktree.path)
+        } else {
+            None
+        };
         let diff = worktree.diff_summary(Some(&worktree.base))?;
-        let change_description = commit_description(
-            agent.summary.as_deref(),
+        let change_description = agent_commit_description(
+            &agent,
             &offer.stage,
             &accepted.task,
             &accepted.task_label,
             &crate::git::describe_diff(&diff),
         );
+        let commit_message =
+            crate::git::commit_message(accepted.task_id.as_deref(), &change_description);
+        let mut commit_message_out = None;
+        let mut intent_verify_rejected = false;
+        let mut rejection: Option<Value> = None;
+        let mut rejection_summary: Option<String> = None;
         if !task_verify {
-            worktree.commit_all(accepted.task_id.as_deref(), &change_description)?;
+            if intent_verify {
+                let changed = worktree.changed_paths()?;
+                let attestations = self.mcp.registry.generated_attestations(&offer.job_id);
+                let allowed = mechanical_allowed_paths(worktree, &attestations);
+                let rejected: Vec<String> = changed
+                    .iter()
+                    .filter(|path| {
+                        let normalized = normalize_relative(path);
+                        is_generator_doc(&normalized)
+                            || !allowed.iter().any(|allowed| allowed == &normalized)
+                    })
+                    .cloned()
+                    .collect();
+                if rejected.is_empty() && generator_violation.is_none() {
+                    worktree.commit_all(accepted.task_id.as_deref(), &change_description)?;
+                    commit_message_out = Some(commit_message.clone());
+                } else {
+                    intent_verify_rejected = true;
+                    let owner = owning_task(&offer.payload, &rejected);
+                    let mut payload = Map::new();
+                    payload.insert("rejectedPaths".to_string(), json!(rejected));
+                    let reason = if rejected.is_empty() {
+                        generator_violation.clone().unwrap_or_else(|| {
+                            "intent verify changed files outside the mechanical whitelist"
+                                .to_string()
+                        })
+                    } else {
+                        "intent verify changed files outside the mechanical whitelist".to_string()
+                    };
+                    payload.insert("reason".to_string(), json!(reason));
+                    if let Some(owner) = &owner {
+                        payload.insert("taskId".to_string(), json!(owner));
+                        payload.insert("owningTaskId".to_string(), json!(owner));
+                    }
+                    rejection = Some(Value::Object(payload));
+                    rejection_summary = Some(format!(
+                        "intent verify rejected non-mechanical edits: {}",
+                        rejected.join(", ")
+                    ));
+                }
+            } else {
+                worktree.commit_all(accepted.task_id.as_deref(), &change_description)?;
+                commit_message_out = Some(commit_message.clone());
+            }
         }
         let head = worktree.head()?;
         let tree_hash = worktree.tree_hash()?;
-        let report = self.mcp.registry.take_report(&offer.job_id);
         let kind = offer.payload.get("kind").and_then(Value::as_str);
         let submitted = report.report.as_ref().filter(|value| value.is_object());
-        let effective_status = if task_verify_modified {
+        let effective_status = if task_verify_modified || intent_verify_rejected {
             JobResultStatus::Failed
         } else {
             agent.status
@@ -796,7 +1065,15 @@ impl JobManager {
                     let link = worktree.push()?;
                     (worktree.branch.clone(), Some(head), link)
                 }
-                _ => (worktree.branch.clone(), Some(head), None),
+                _ => (
+                    worktree.branch.clone(),
+                    if intent_verify_rejected {
+                        None
+                    } else {
+                        Some(head)
+                    },
+                    None,
+                ),
             };
         self.mcp
             .registry
@@ -855,9 +1132,27 @@ impl JobManager {
         if task_verify_modified {
             result["summary"] = json!(TASK_VERIFY_MODIFIED_WORKTREE);
         }
+        if let Some(rejection) = rejection {
+            let rejected_paths = rejection
+                .get("rejectedPaths")
+                .cloned()
+                .unwrap_or_else(|| json!([]));
+            let owner = rejection.get("taskId").cloned();
+            result["rejectedPaths"] = rejected_paths;
+            result["rejection"] = rejection;
+            if let Some(owner) = owner {
+                result["taskId"] = owner.clone();
+                result["owningTaskId"] = owner;
+            }
+            if let Some(summary) = rejection_summary {
+                result["summary"] = json!(summary);
+            }
+        }
         Ok(FinishOutcome {
             result: Some(result),
             task_verify_modified,
+            intent_verify_rejected,
+            commit_message: commit_message_out,
         })
     }
 
@@ -870,6 +1165,8 @@ impl JobManager {
         offer: &JobOffer,
         accepted: &AcceptedOffer,
         integration: &str,
+        base: &str,
+        label: &str,
     ) -> Result<(), String> {
         let lock = self.merge_lock(&accepted.repo.root, integration);
         let _guard = lock.lock().await;
@@ -877,14 +1174,13 @@ impl JobManager {
             .repo
             .ensure_branch(integration)
             .map_err(|error| error.to_string())?;
-        let base = accepted.repo.head().map_err(|error| error.to_string())?;
         let base_summary = accepted
             .repo
-            .change_summary(&base)
+            .change_summary(base)
             .map_err(|error| format!("cannot describe the base change: {error}"))?;
         let base_diff = accepted
             .repo
-            .change_diff_summary(&base)
+            .change_diff_summary(base)
             .map_err(|error| format!("cannot describe the base diff: {error}"))?;
         let description = commit_description(
             Some(&base_summary),
@@ -894,17 +1190,22 @@ impl JobManager {
             &base_diff,
         );
         let sync_id = base_sync_job_id(&offer.job_id);
+        let described = if label == "base" {
+            "the base".to_string()
+        } else {
+            label.to_string()
+        };
         match accepted
             .repo
             .integrate_begin(
                 &sync_id,
                 integration,
-                &base,
-                "base",
+                base,
+                label,
                 accepted.task_id.as_deref(),
                 &description,
             )
-            .map_err(|error| format!("cannot sync the base into {integration}: {error}"))?
+            .map_err(|error| format!("cannot sync {described} into {integration}: {error}"))?
         {
             MergeAttempt::Merged { commit } => {
                 if commit.is_some() {
@@ -944,7 +1245,9 @@ impl JobManager {
                     Ok(()) => Ok(()),
                     Err(error) => {
                         accepted.repo.abort_conflict(&conflict);
-                        Err(format!("cannot sync the base into {integration}: {error}"))
+                        Err(format!(
+                            "cannot sync {described} into {integration}: {error}"
+                        ))
                     }
                 }
             }
@@ -973,6 +1276,7 @@ impl JobManager {
                 evidence_dir: evidence_dir.clone(),
                 role: None,
                 skills: accepted.skills.clone(),
+                intent_verify: false,
             },
         );
         let spec = JobSpec {
@@ -998,8 +1302,20 @@ impl JobManager {
             env: BTreeMap::new(),
             interactive: false,
         };
+        let guard = crate::git::guard_git_dir(&conflict.path).ok();
         let timeout = std::time::Duration::from_secs(MERGE_RESOLUTION_TIMEOUT_SECONDS);
         let outcome = tokio::time::timeout(timeout, accepted.adapter.run(spec)).await;
+        if let Some(guard) = &guard
+            && matches!(
+                crate::git::git_dir_changed(&conflict.path, guard),
+                Ok(true) | Err(_)
+            )
+        {
+            let _ = crate::git::restore_git_dir(&conflict.path, guard);
+            self.mcp.registry.unregister(&resolution_id);
+            let _ = std::fs::remove_dir_all(&evidence_dir);
+            return Err(AGENT_DOT_GIT_WRITE.to_string());
+        }
         let terminal = match outcome {
             Ok(Ok(result)) if result.status == JobResultStatus::Succeeded => Ok(result),
             Ok(Ok(result)) => Err(result
@@ -1034,6 +1350,770 @@ impl JobManager {
             attempt += 1;
         }
     }
+}
+
+fn agent_commit_description(
+    agent: &AgentResult,
+    stage: &str,
+    task: &str,
+    task_label: &str,
+    fallback: &str,
+) -> String {
+    if let Some(message) = agent
+        .commit_message
+        .as_deref()
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+    {
+        return commit_description(Some(message), stage, task, task_label, fallback);
+    }
+    if let Some(summary) = agent
+        .summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|summary| !summary.is_empty())
+    {
+        return commit_description(Some(summary), stage, task, task_label, fallback);
+    }
+    let label = task.lines().next().unwrap_or(task).trim();
+    if !label.is_empty() && crate::git::description_is_descriptive(label) {
+        return label.to_string();
+    }
+    commit_description(None, stage, task, task_label, fallback)
+}
+
+fn enrich_report_with_gates(report: &mut crate::daemon::JobReport, evidence_dir: &Path) {
+    let outcomes = verify::recorded_gates(evidence_dir);
+    if outcomes.is_empty() {
+        return;
+    }
+    let Some(object) = report.report.as_mut().and_then(Value::as_object_mut) else {
+        return;
+    };
+    let Some(gates) = object.get_mut("gates").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for gate in gates {
+        let Some(gate) = gate.as_object_mut() else {
+            continue;
+        };
+        let Some(criterion) = gate.get("criterion").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(outcome) = outcomes
+            .iter()
+            .rev()
+            .find(|outcome| outcome.criterion == criterion)
+        else {
+            continue;
+        };
+        if let Ok(attempts) = serde_json::to_value(&outcome.attempts) {
+            gate.insert("attempts".to_string(), attempts);
+        }
+        if !outcome.packages.is_empty()
+            && let Ok(packages) = serde_json::to_value(&outcome.packages)
+        {
+            gate.insert("packages".to_string(), packages);
+        }
+        gate.insert("timeoutSeconds".to_string(), json!(outcome.timeout_seconds));
+    }
+}
+
+fn normalize_relative(path: &str) -> String {
+    path.replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn path_matches(path: &str, pattern: &str) -> bool {
+    let path = normalize_relative(path);
+    let pattern = normalize_relative(pattern);
+    if path.is_empty() || pattern.is_empty() {
+        return false;
+    }
+    if pattern.contains('*') {
+        return glob_matches(&pattern, &path);
+    }
+    let last = pattern.rsplit('/').next().unwrap_or(&pattern);
+    if last.contains('.') {
+        path == pattern
+    } else {
+        path == pattern || path.starts_with(&format!("{pattern}/"))
+    }
+}
+
+fn glob_matches(pattern: &str, path: &str) -> bool {
+    let pattern_parts: Vec<&str> = pattern.split('/').collect();
+    let path_parts: Vec<&str> = path.split('/').collect();
+    fn walk(pattern: &[&str], path: &[&str]) -> bool {
+        match (pattern.first(), path.first()) {
+            (None, None) => true,
+            (Some(&"**"), _) => {
+                walk(&pattern[1..], path) || (!path.is_empty() && walk(pattern, &path[1..]))
+            }
+            (Some(part), Some(next)) => {
+                segment_matches(part, next) && walk(&pattern[1..], &path[1..])
+            }
+            _ => false,
+        }
+    }
+    fn segment_matches(pattern: &str, text: &str) -> bool {
+        if pattern == "*" {
+            return true;
+        }
+        let chars: Vec<char> = pattern.chars().collect();
+        let text: Vec<char> = text.chars().collect();
+        fn walk(p: &[char], t: &[char]) -> bool {
+            match (p.first(), t.first()) {
+                (None, None) => true,
+                (Some('*'), _) => walk(&p[1..], t) || (!t.is_empty() && walk(p, &t[1..])),
+                (Some(a), Some(b)) if a == b => walk(&p[1..], &t[1..]),
+                _ => false,
+            }
+        }
+        walk(&chars, &text)
+    }
+    walk(&pattern_parts, &path_parts)
+}
+
+#[derive(Debug, Clone)]
+struct Generator {
+    command: Vec<String>,
+    paths: Vec<String>,
+}
+
+fn split_command(command: &str) -> Vec<String> {
+    command
+        .split_whitespace()
+        .map(|part| part.trim_matches(|c| c == '`' || c == '"' || c == '\''))
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn normalize_command(command: &[String]) -> Vec<String> {
+    let mut normalized = Vec::new();
+    for (index, token) in command.iter().enumerate() {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if index == 0 {
+            let name = Path::new(token)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(token);
+            let name = name.strip_suffix(".exe").unwrap_or(name);
+            normalized.push(name.to_string());
+        } else if token == "-w" && normalized.first().is_some_and(|first| first == "pnpm") {
+            continue;
+        } else {
+            normalized.push(token.to_string());
+        }
+    }
+    normalized
+}
+
+/// Match an agent-supplied command against a documented generator. Attestation is granted only
+/// for the exact documented argv with a bare program token: an absolute, relative or symlinked
+/// executable path is agent-controlled and never names a documented generator.
+fn command_matches_generator(command: &[String], generator: &[String]) -> bool {
+    if command.is_empty() || command.len() != generator.len() {
+        return false;
+    }
+    let first = command[0].trim();
+    if first.is_empty()
+        || matches!(first, "." | "..")
+        || first.contains('/')
+        || first.contains('\\')
+    {
+        return false;
+    }
+    command
+        .iter()
+        .zip(generator)
+        .all(|(candidate, documented)| {
+            let candidate = candidate.trim();
+            !candidate.is_empty() && candidate == documented.trim()
+        })
+}
+
+fn generator_defaults() -> Vec<Generator> {
+    let generator = |command: &[&str], paths: &[&str]| Generator {
+        command: command.iter().map(|value| value.to_string()).collect(),
+        paths: paths.iter().map(|value| value.to_string()).collect(),
+    };
+    vec![
+        generator(&["pnpm", "openapi"], &["packages/contracts/openapi.json"]),
+        generator(&["pnpm", "db:generate"], &["apps/api/drizzle/"]),
+        generator(
+            &["pnpm", "--filter", "@intentra/web", "api:types"],
+            &["apps/web/src/api/schema.d.ts"],
+        ),
+        generator(
+            &["pnpm", "--filter", "@intentra/web", "visual:update"],
+            &["apps/web/e2e/visual/__screenshots__/"],
+        ),
+    ]
+}
+
+fn extract_backticks(line: &str) -> Vec<&str> {
+    line.split('`').skip(1).step_by(2).map(str::trim).collect()
+}
+
+fn is_command_text(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.contains(" => ") {
+        return false;
+    }
+    let first = text.split_whitespace().next().unwrap_or_default();
+    matches!(
+        first,
+        "pnpm" | "npm" | "npx" | "cargo" | "node" | "make" | "sh" | "bash" | "python" | "python3"
+    ) || (text.contains(' ')
+        && !first.contains('/')
+        && !first.contains('.')
+        && !text.starts_with('-'))
+}
+
+fn looks_like_path(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.contains(' ') || text.starts_with('-') {
+        return false;
+    }
+    if text.starts_with("http://") || text.starts_with("https://") {
+        return false;
+    }
+    (text.contains('/') || text.contains('.')) && !text.ends_with(':')
+}
+
+fn generator_description(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("generat") || lower.contains("emits") || lower.contains("produces")
+}
+
+fn parse_generator_doc_line(line: &str) -> Option<Generator> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with("```") {
+        return None;
+    }
+    if trimmed.starts_with('|') {
+        let cells: Vec<&str> = trimmed
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        if cells.len() < 2 {
+            return None;
+        }
+        let command_text = cells[0].trim_matches('`');
+        let description = cells[1..].join(" ");
+        if is_command_text(command_text) && generator_description(&description) {
+            let paths: Vec<String> = extract_backticks(&description)
+                .into_iter()
+                .filter(|candidate| looks_like_path(candidate))
+                .map(|candidate| candidate.trim_end_matches('/').to_string())
+                .collect();
+            if !paths.is_empty() {
+                return Some(Generator {
+                    command: split_command(command_text),
+                    paths,
+                });
+            }
+        }
+    }
+    if generator_description(trimmed) && !trimmed.starts_with('|') {
+        let ticks = extract_backticks(trimmed);
+        if let Some(index) = ticks.iter().position(|tick| is_command_text(tick)) {
+            let paths: Vec<String> = ticks[index + 1..]
+                .iter()
+                .filter(|candidate| looks_like_path(candidate))
+                .map(|candidate| candidate.trim_end_matches('/').to_string())
+                .collect();
+            if !paths.is_empty() {
+                return Some(Generator {
+                    command: split_command(ticks[index]),
+                    paths,
+                });
+            }
+        }
+    }
+    None
+}
+
+fn push_generator(generators: &mut Vec<Generator>, generator: Generator) {
+    if generator.command.is_empty() || generator.paths.is_empty() {
+        return;
+    }
+    let command = normalize_command(&generator.command);
+    if let Some(existing) = generators
+        .iter_mut()
+        .find(|existing| normalize_command(&existing.command) == command)
+    {
+        for path in generator.paths {
+            if !existing.paths.contains(&path) {
+                existing.paths.push(path);
+            }
+        }
+    } else {
+        generators.push(generator);
+    }
+}
+
+fn is_generator_doc(path: &str) -> bool {
+    matches!(path, "docs/development/commands.md" | "AGENTS.md")
+}
+
+/// Generator declarations come from the immutable HEAD docs, never from the agent-editable
+/// worktree copy, so an agent cannot declare its own mechanical command.
+fn documented_generators(worktree: &Path) -> Vec<Generator> {
+    let mut generators = Vec::new();
+    for generator in generator_defaults() {
+        push_generator(&mut generators, generator);
+    }
+    for relative in ["docs/development/commands.md", "AGENTS.md"] {
+        let Ok(Some(text)) = crate::git::file_at_head(worktree, relative) else {
+            continue;
+        };
+        for line in text.lines() {
+            if let Some(generator) = parse_generator_doc_line(line) {
+                let command = normalize_command(&generator.command);
+                if generators
+                    .iter()
+                    .any(|existing| normalize_command(&existing.command) == command)
+                {
+                    continue;
+                }
+                push_generator(&mut generators, generator);
+            }
+        }
+    }
+    generators
+}
+
+pub(crate) fn documented_generator_outputs(
+    worktree: &Path,
+    command: &[String],
+) -> Option<Vec<String>> {
+    documented_generators(worktree)
+        .into_iter()
+        .find(|generator| command_matches_generator(command, &generator.command))
+        .map(|generator| generator.paths)
+}
+
+fn collect_generated_files(worktree: &Path, path: &Path, into: &mut BTreeMap<String, String>) {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if metadata.file_type().is_file() {
+        let Ok(relative) = path.strip_prefix(worktree) else {
+            return;
+        };
+        let relative = normalize_relative(&relative.to_string_lossy());
+        if relative.is_empty()
+            || relative.starts_with(".git/")
+            || relative.starts_with(".intentra/")
+        {
+            return;
+        }
+        let Ok(bytes) = std::fs::read(path) else {
+            return;
+        };
+        into.insert(relative, crate::util::sha256_hex(&bytes));
+    } else if metadata.file_type().is_dir() {
+        let skip = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| matches!(name, ".git" | ".intentra" | "node_modules"));
+        if skip {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            collect_generated_files(worktree, &entry.path(), into);
+        }
+    }
+}
+
+pub(crate) fn snapshot_generated_paths(
+    worktree: &Path,
+    paths: &[String],
+) -> BTreeMap<String, String> {
+    let mut snapshot = BTreeMap::new();
+    for pattern in paths {
+        let pattern = normalize_relative(pattern);
+        if pattern.is_empty() || pattern.contains('*') {
+            continue;
+        }
+        let Ok(absolute) = crate::util::resolve_inside(worktree, &pattern) else {
+            continue;
+        };
+        collect_generated_files(worktree, &absolute, &mut snapshot);
+    }
+    snapshot
+}
+
+pub(crate) fn produced_generated_files(
+    before: &BTreeMap<String, String>,
+    after: &BTreeMap<String, String>,
+) -> Vec<verify::ProducedFile> {
+    after
+        .iter()
+        .filter(|(path, hash)| before.get(*path) != Some(*hash))
+        .map(|(path, hash)| verify::ProducedFile {
+            path: path.clone(),
+            sha256: hash.clone(),
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct GeneratorGuard {
+    baseline: Option<Arc<BTreeMap<String, String>>>,
+    violation: Option<String>,
+}
+
+static GENERATOR_GUARDS: LazyLock<Mutex<HashMap<PathBuf, GeneratorGuard>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn generator_worktree_key(worktree: &Path) -> PathBuf {
+    worktree
+        .canonicalize()
+        .unwrap_or_else(|_| worktree.to_path_buf())
+}
+
+fn metadata_stamp(metadata: &std::fs::Metadata) -> String {
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        format!("{modified}:{}:{}", metadata.ctime(), metadata.ctime_nsec())
+    }
+    #[cfg(not(unix))]
+    {
+        modified.to_string()
+    }
+}
+
+fn is_node_modules_path(relative: &str) -> bool {
+    relative.split('/').any(|part| part == "node_modules")
+}
+
+/// Transient state and caches that package managers and bundlers write under node_modules.
+/// Ignored build and reporter outputs elsewhere are excluded by `worktree_input_paths`.
+fn is_generator_ephemeral_output(relative: &str) -> bool {
+    is_node_modules_path(relative)
+        && relative
+            .split('/')
+            .any(|part| matches!(part, ".pnpm-task-run-state-v1" | ".cache" | ".vite"))
+}
+
+fn has_input_descendant(inputs: &BTreeSet<String>, relative: &str) -> bool {
+    let prefix = format!("{relative}/");
+    inputs
+        .range(prefix.clone()..)
+        .next()
+        .is_some_and(|path| path.starts_with(&prefix))
+}
+
+fn collect_worktree_fingerprints(
+    worktree: &Path,
+    dir: &Path,
+    inputs: &BTreeSet<String>,
+    into: &mut BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let relative = path.strip_prefix(worktree).unwrap_or(&path);
+        let relative = normalize_relative(&relative.to_string_lossy());
+        if relative.is_empty()
+            || relative
+                .split('/')
+                .any(|part| matches!(part, ".git" | ".intentra"))
+            || is_generator_ephemeral_output(&relative)
+        {
+            continue;
+        }
+        let metadata = std::fs::symlink_metadata(&path)?;
+        let file_type = metadata.file_type();
+        if file_type.is_dir() {
+            if is_node_modules_path(&relative) || has_input_descendant(inputs, &relative) {
+                collect_worktree_fingerprints(worktree, &path, inputs, into)?;
+            }
+            continue;
+        }
+        if !is_node_modules_path(&relative) && !inputs.contains(&relative) {
+            continue;
+        }
+        if file_type.is_symlink() {
+            let target = std::fs::read_link(&path)?;
+            into.insert(
+                relative,
+                format!(
+                    "symlink:{}:{}",
+                    metadata_stamp(&metadata),
+                    target.to_string_lossy()
+                ),
+            );
+        } else if file_type.is_file() {
+            let bytes = std::fs::read(&path)?;
+            into.insert(
+                relative,
+                format!(
+                    "file:{}:{}",
+                    util::sha256_hex(&bytes),
+                    metadata_stamp(&metadata)
+                ),
+            );
+        } else {
+            into.insert(relative, "special".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Snapshot the runner-prepared worktree before the intent verify agent can touch it. A
+/// documented generator may only be attested when its implementation and tooling stay at this
+/// baseline for the whole command.
+pub(crate) fn capture_generator_baseline(worktree: &Path) -> Result<(), String> {
+    let inputs = crate::git::worktree_input_paths(worktree)
+        .map_err(|error| format!("cannot list the generator baseline inputs: {error}"))?;
+    let mut baseline = BTreeMap::new();
+    collect_worktree_fingerprints(worktree, worktree, &inputs, &mut baseline)
+        .map_err(|error| format!("cannot snapshot the generator baseline: {error}"))?;
+    let key = generator_worktree_key(worktree);
+    GENERATOR_GUARDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(
+            key,
+            GeneratorGuard {
+                baseline: Some(Arc::new(baseline)),
+                violation: None,
+            },
+        );
+    Ok(())
+}
+
+pub(crate) fn clear_generator_baseline(worktree: &Path) {
+    let key = generator_worktree_key(worktree);
+    GENERATOR_GUARDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(&key);
+}
+
+pub(crate) fn record_generator_violation(worktree: &Path, reason: String) {
+    let key = generator_worktree_key(worktree);
+    let mut guards = GENERATOR_GUARDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let guard = guards.entry(key).or_default();
+    if guard.violation.is_none() {
+        guard.violation = Some(reason);
+    }
+}
+
+pub(crate) fn take_generator_violation(worktree: &Path) -> Option<String> {
+    let key = generator_worktree_key(worktree);
+    GENERATOR_GUARDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get_mut(&key)
+        .and_then(|guard| guard.violation.take())
+}
+
+/// Fail when any path outside the generator's declared output paths differs from the
+/// runner-prepared baseline, including tracked generator scripts, package scripts, config and
+/// ignored tooling such as node_modules.
+pub(crate) fn check_generator_baseline(worktree: &Path, declared: &[String]) -> Result<(), String> {
+    check_generator_baseline_inner(worktree, declared, false)
+}
+
+/// Check a passing documented generator and, when the check passes, merge its declared output
+/// paths into the worktree baseline. A later documented generator in the same intent verify then
+/// accepts the earlier generator's attested outputs while unrelated tooling changes still fail.
+pub(crate) fn advance_generator_baseline(
+    worktree: &Path,
+    declared: &[String],
+) -> Result<(), String> {
+    check_generator_baseline_inner(worktree, declared, true)
+}
+
+fn check_generator_baseline_inner(
+    worktree: &Path,
+    declared: &[String],
+    advance: bool,
+) -> Result<(), String> {
+    let key = generator_worktree_key(worktree);
+    let baseline = {
+        let guards = GENERATOR_GUARDS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let Some(baseline) = guards
+            .get(&key)
+            .and_then(|guard| guard.baseline.as_ref())
+            .cloned()
+        else {
+            return Err(
+                "no runner-prepared generator baseline is recorded for this worktree".to_string(),
+            );
+        };
+        baseline
+    };
+    let inputs = crate::git::worktree_input_paths(worktree)
+        .map_err(|error| format!("cannot list the generator worktree inputs: {error}"))?;
+    let mut current = BTreeMap::new();
+    collect_worktree_fingerprints(worktree, worktree, &inputs, &mut current)
+        .map_err(|error| format!("cannot inspect the generator worktree: {error}"))?;
+    let mut changed = BTreeSet::new();
+    for (path, fingerprint) in baseline.iter() {
+        if declared.iter().any(|pattern| path_matches(path, pattern)) {
+            continue;
+        }
+        if current.get(path) != Some(fingerprint) {
+            changed.insert(path.clone());
+        }
+    }
+    for (path, fingerprint) in &current {
+        if declared.iter().any(|pattern| path_matches(path, pattern)) {
+            continue;
+        }
+        if baseline.get(path) != Some(fingerprint) {
+            changed.insert(path.clone());
+        }
+    }
+    if !changed.is_empty() {
+        return Err(format!(
+            "generator tooling or files changed outside its declared outputs: {}",
+            changed.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    if advance {
+        let mut guards = GENERATOR_GUARDS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(guard) = guards.get_mut(&key)
+            && let Some(baseline) = guard.baseline.as_mut()
+        {
+            let mut refreshed = baseline
+                .iter()
+                .filter(|(path, _)| !declared.iter().any(|pattern| path_matches(path, pattern)))
+                .map(|(path, fingerprint)| (path.clone(), fingerprint.clone()))
+                .collect::<BTreeMap<_, _>>();
+            for (path, fingerprint) in current {
+                if declared.iter().any(|pattern| path_matches(&path, pattern)) {
+                    refreshed.insert(path, fingerprint);
+                }
+            }
+            *baseline = Arc::new(refreshed);
+        }
+    }
+    Ok(())
+}
+
+fn mechanical_allowed_paths(
+    worktree: &Worktree,
+    attestations: &[crate::daemon::GeneratorAttestation],
+) -> Vec<String> {
+    let mut allowed: Vec<String> = Vec::new();
+    for attestation in attestations {
+        let Some(declared) = documented_generator_outputs(&worktree.path, &attestation.command)
+        else {
+            continue;
+        };
+        for produced in &attestation.files {
+            let path = normalize_relative(&produced.path);
+            if path.is_empty()
+                || is_generator_doc(&path)
+                || allowed.contains(&path)
+                || !declared.iter().any(|pattern| path_matches(&path, pattern))
+            {
+                continue;
+            }
+            let Ok(resolved) = crate::util::resolve_inside(&worktree.path, &path) else {
+                continue;
+            };
+            let Ok(bytes) = std::fs::read(&resolved) else {
+                continue;
+            };
+            if crate::util::sha256_hex(&bytes) == produced.sha256 {
+                allowed.push(path);
+            }
+        }
+    }
+    allowed
+}
+
+fn output_paths(value: &Value) -> Option<Vec<String>> {
+    match value {
+        Value::String(path) => Some(vec![path.clone()]),
+        Value::Array(paths) => Some(
+            paths
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn plan_tasks(payload: &Value) -> Vec<(String, Vec<String>)> {
+    let Some(items) = payload.get("planTasks").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let object = item.as_object()?;
+            let id = object.get("id").and_then(Value::as_str)?.trim();
+            if id.is_empty() {
+                return None;
+            }
+            let paths = object
+                .get("paths")
+                .and_then(output_paths)
+                .unwrap_or_default();
+            Some((id.to_string(), paths))
+        })
+        .collect()
+}
+
+fn owning_task(payload: &Value, rejected: &[String]) -> Option<String> {
+    let tasks = plan_tasks(payload);
+    if tasks.is_empty() {
+        return None;
+    }
+    let mut owner: Option<&str> = None;
+    for path in rejected {
+        let mut matches = tasks
+            .iter()
+            .filter(|(_, paths)| paths.iter().any(|pattern| path_matches(path, pattern)))
+            .map(|(id, _)| id.as_str());
+        let found = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        if let Some(previous) = owner {
+            if previous != found {
+                return None;
+            }
+        } else {
+            owner = Some(found);
+        }
+    }
+    owner.map(str::to_string)
 }
 
 fn base_sync_job_id(job_id: &str) -> String {
@@ -1131,6 +2211,20 @@ mod tests {
         manager_with(Arc::new(MockAdapter::default()), max_concurrent_jobs).await
     }
 
+    #[cfg(unix)]
+    async fn manager_on(root: &Path, adapter: Arc<dyn AgentAdapter>) -> Arc<JobManager> {
+        let root = root.to_path_buf();
+        let registry = Registry::new();
+        let host = RunnerHost::new(Arc::clone(&registry));
+        let mcp = Arc::new(McpServer::bind(registry).await.unwrap());
+        let config = ExecutorConfig {
+            roots: vec![root.clone()],
+            workspaces: BTreeMap::from([("p".to_string(), root)]),
+            max_concurrent_jobs: 2,
+        };
+        JobManager::new(config, AdapterRegistry::new(vec![adapter]), mcp, host)
+    }
+
     struct ConflictingAdapter {
         resolve: bool,
         specs: Mutex<Vec<(String, bool)>>,
@@ -1179,9 +2273,10 @@ mod tests {
                     summary: Some("resolved".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
-                    study: None,
+                    commit_message: None,
                 })
             })
         }
@@ -1226,9 +2321,94 @@ mod tests {
         }
     }
 
+    struct NoopMockAdapter;
+
+    impl AgentAdapter for NoopMockAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "mock".to_string(),
+                label: "No-op mock test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            _spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async {
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("mock agent completed".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct BuildOnlyMockAdapter {
+        inner: MockAdapter,
+    }
+
+    impl AgentAdapter for BuildOnlyMockAdapter {
+        fn info(&self) -> AdapterInfo {
+            self.inner.info()
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            self.inner.capabilities()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            self.inner.detect()
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            if spec.stage == "verify" {
+                return Box::pin(async {
+                    Ok(AgentResult {
+                        status: JobResultStatus::Succeeded,
+                        summary: Some("verify checked the branch".to_string()),
+                        findings: None,
+                        verdict: None,
+                        study: None,
+                        usage: Usage::default(),
+                        links: Vec::new(),
+                        commit_message: None,
+                    })
+                });
+            }
+            self.inner.run(spec)
+        }
+
+        fn cancel<'a>(&'a self, job_id: &'a str) -> AdapterFuture<'a, ()> {
+            self.inner.cancel(job_id)
+        }
+    }
+
     struct WritingAdapter {
         files: Vec<(String, String)>,
         summary: Option<String>,
+        commit_message: Option<String>,
     }
 
     impl WritingAdapter {
@@ -1239,11 +2419,17 @@ mod tests {
                     .map(|(path, contents)| (path.to_string(), contents.to_string()))
                     .collect(),
                 summary: None,
+                commit_message: None,
             }
         }
 
-        fn with_summary(mut self, summary: &str) -> Self {
-            self.summary = Some(summary.to_string());
+        fn with_summary(mut self, summary: Option<&str>) -> Self {
+            self.summary = summary.map(str::to_string);
+            self
+        }
+
+        fn with_commit_message(mut self, message: &str) -> Self {
+            self.commit_message = Some(message.to_string());
             self
         }
     }
@@ -1289,6 +2475,7 @@ mod tests {
                     verdict: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: self.commit_message.clone(),
                     study: None,
                 })
             })
@@ -1347,6 +2534,7 @@ mod tests {
                     verdict: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                     study: None,
                 })
             })
@@ -1916,7 +3104,7 @@ mod tests {
             ),
         ];
         for (name, report) in cases {
-            let (_dir, jobs) = manager(2).await;
+            let (_dir, jobs) = manager_with(Arc::new(NoopMockAdapter), 2).await;
             let mut offer = offer(
                 "job-1",
                 "mock",
@@ -1924,6 +3112,7 @@ mod tests {
                     "projectKey": "p",
                     "isolation": "task",
                     "taskLabel": "api",
+                    "taskId": "api",
                     "kind": "verify",
                 }),
                 &lease(),
@@ -1955,21 +3144,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_passing_verify_report_is_merged_into_the_integration_branch() {
-        let (_dir, jobs) = manager(2).await;
-        let mut offer = offer(
-            "job-1",
-            "mock",
-            json!({
-                "projectKey": "p",
-                "isolation": "task",
-                "taskLabel": "api",
-                "kind": "verify",
-            }),
-            &lease(),
-        );
-        offer.stage = "verify".to_string();
+        let (_dir, jobs) = manager_with(Arc::new(NoopMockAdapter), 2).await;
+        let root = jobs
+            .config
+            .workspaces
+            .get("p")
+            .expect("workspace root")
+            .clone();
+        let (integration, build_commit) = task_build_branch(&root);
+        let offer = task_verify_offer("job-1", "mock");
         let accepted = jobs.accept(&offer).unwrap();
-        let root = accepted.repo.root.clone();
         submit_report(
             &jobs,
             "job-1",
@@ -1982,19 +3166,22 @@ mod tests {
         let messages = run_accepted(&jobs, offer, accepted).await;
         let result = job_result(&messages);
         assert_eq!(result["status"], "succeeded", "{result}");
-        assert_eq!(result["result"]["branch"], "intentra/intent-1-task");
+        assert_eq!(result["result"]["branch"], integration.as_str());
         assert_eq!(
             result["result"]["commit"].as_str().unwrap(),
-            head_of(&root, "intentra/intent-1-task"),
+            head_of(&root, &integration),
             "the result must name the merge commit"
         );
-        let merged = git_output(&root, &["show", "intentra/intent-1-task:agent-output.txt"]);
-        assert!(merged.contains("intent-1"), "{merged}");
+        assert_eq!(
+            git_output(&root, &["show", &format!("{integration}:README.md")]),
+            "build\n"
+        );
+        assert_eq!(head_of(&root, "intentra/intent-1-task--api"), build_commit);
     }
 
     #[tokio::test]
     async fn a_verify_job_without_a_report_is_not_merged() {
-        let (_dir, jobs) = manager(2).await;
+        let (_dir, jobs) = manager_with(Arc::new(NoopMockAdapter), 2).await;
         let mut offer = offer(
             "job-1",
             "mock",
@@ -2002,6 +3189,7 @@ mod tests {
                 "projectKey": "p",
                 "isolation": "task",
                 "taskLabel": "api",
+                "taskId": "api",
                 "kind": "verify",
             }),
             &lease(),
@@ -2076,6 +3264,7 @@ mod tests {
                 "projectKey": "p",
                 "isolation": "task",
                 "taskLabel": "api",
+                "taskId": "api",
                 "kind": "verify",
                 "mergeOnSuccess": false,
                 "syncBase": true,
@@ -2175,7 +3364,7 @@ mod tests {
             "api".to_string(),
         ] {
             let adapter: Arc<dyn AgentAdapter> =
-                Arc::new(WritingAdapter::new(&[("api.txt", "api\n")]).with_summary(&summary));
+                Arc::new(WritingAdapter::new(&[("api.txt", "api\n")]).with_summary(Some(&summary)));
             let (_dir, jobs) = manager_with(adapter, 2).await;
             let offer = offer(
                 "job-1",
@@ -2206,7 +3395,7 @@ mod tests {
     #[tokio::test]
     async fn a_clean_task_merge_uses_the_task_id_and_change_summary() {
         let adapter: Arc<dyn AgentAdapter> = Arc::new(
-            WritingAdapter::new(&[("api.txt", "api\n")]).with_summary("Add the API route"),
+            WritingAdapter::new(&[("api.txt", "api\n")]).with_summary(Some("Add the API route")),
         );
         let (_dir, jobs) = manager_with(adapter, 2).await;
         let offer = offer(
@@ -2315,6 +3504,7 @@ mod tests {
                 "projectKey": "p",
                 "isolation": "task",
                 "taskLabel": "api",
+                "taskId": "api",
                 "kind": "verify",
                 "mergeOnSuccess": false,
             }),
@@ -2413,6 +3603,7 @@ mod tests {
                 "projectKey": "p",
                 "isolation": "task",
                 "taskLabel": "api",
+                "taskId": "api",
                 "kind": "verify",
                 "worktreeMode": "resume",
                 "syncBase": true,
@@ -2460,6 +3651,7 @@ mod tests {
                 "projectKey": "p",
                 "isolation": "task",
                 "taskLabel": "api",
+                "taskId": "api",
                 "kind": "verify",
                 "worktreeMode": "resume",
                 "syncBase": true,
@@ -2653,47 +3845,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_intent_verify_may_commit_its_fix_when_the_report_passes() {
-        let adapter: Arc<dyn AgentAdapter> =
-            Arc::new(WritingAdapter::new(&[("README.md", "fixed\n")]));
-        let (dir, jobs) = manager_with(adapter, 2).await;
-        let root = dir.path().canonicalize().unwrap();
-        let mut offer = offer(
-            "job-intent-verify",
-            "writer",
-            json!({
-                "projectKey": "p",
-                "isolation": "task",
-                "taskLabel": "verify",
-                "kind": "verify",
-                "syncBase": true,
-            }),
-            &lease(),
-        );
-        offer.stage = "verify".to_string();
-        let accepted = jobs.accept(&offer).unwrap();
-        assert!(accepted.sync_base);
-        submit_report(
-            &jobs,
-            "job-intent-verify",
-            json!({"gates": [], "claims": [], "dodRows": []}),
-        );
-        let messages = run_accepted(&jobs, offer, accepted).await;
-        let result = job_result(&messages);
-        assert_eq!(result["status"], "succeeded", "{result}");
-        assert_eq!(result["result"]["branch"], "intentra/intent-1-task");
-        assert_eq!(
-            git_output(&root, &["show", "intentra/intent-1-task:README.md"]),
-            "fixed\n"
-        );
-        assert_eq!(
-            result["result"]["commit"].as_str().unwrap(),
-            head_of(&root, "intentra/intent-1-task"),
-            "the intent verify commit must be the merge tip"
-        );
-    }
-
-    #[tokio::test]
     async fn accept_declines_an_unknown_worktree_mode() {
         let (_dir, jobs) = manager(2).await;
         let error = jobs
@@ -2709,7 +3860,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_resumed_verify_job_keeps_the_build_commit_and_merges_after_a_sibling() {
-        let (_dir, jobs) = manager(4).await;
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(BuildOnlyMockAdapter {
+            inner: MockAdapter::default(),
+        });
+        let (_dir, jobs) = manager_with(adapter, 4).await;
         let build_offer = offer(
             "job-build",
             "mock",
@@ -2765,6 +3919,7 @@ mod tests {
                 "projectKey": "p",
                 "isolation": "task",
                 "taskLabel": "api",
+                "taskId": "api",
                 "kind": "verify",
                 "worktreeMode": "resume",
             }),
@@ -2782,9 +3937,13 @@ mod tests {
         let result = job_result(&messages);
         assert_eq!(result["status"], "succeeded", "{result}");
         assert_eq!(result["result"]["branch"], "intentra/intent-1-task");
-        assert_ne!(head_of(&root, &integration), sibling_head);
         assert_eq!(
-            head_of(&root, "intentra/intent-1-task--api^"),
+            head_of(&root, &integration),
+            sibling_head,
+            "a clean task verify must not add a commit to the intent branch"
+        );
+        assert_eq!(
+            head_of(&root, "intentra/intent-1-task--api"),
             build_commit,
             "resume reset the branch instead of keeping the build commit"
         );
@@ -2793,7 +3952,7 @@ mod tests {
             "the verify merge reverted the sibling task"
         );
         let logged = git_output(&root, &["show", &format!("{integration}:agent-output.txt")]);
-        assert!(logged.contains("stage: verify"), "{logged}");
+        assert!(logged.contains("stage: build"), "{logged}");
     }
 
     #[tokio::test]
@@ -2939,6 +4098,3828 @@ mod tests {
         ] {
             let merged = git_output(repo, &["show", &format!("{branch}:agent-output.txt")]);
             assert!(merged.contains(marker), "{branch}: {merged}");
+        }
+    }
+
+    #[cfg(unix)]
+    fn write_fake_pnpm(dir: &Path, body: &str) -> PathBuf {
+        let path = dir.join("pnpm");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path
+    }
+
+    #[cfg(unix)]
+    fn path_with(dir: &Path) -> std::ffi::OsString {
+        let mut entries = vec![dir.to_path_buf()];
+        if let Some(existing) = std::env::var_os("PATH") {
+            entries.extend(std::env::split_paths(&existing));
+        }
+        std::env::join_paths(entries).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn marker_runs(markers: &Path, gate: &str) -> usize {
+        std::fs::read_to_string(markers.join(format!("{gate}.marker")))
+            .map(|body| body.lines().count())
+            .unwrap_or(0)
+    }
+
+    #[cfg(unix)]
+    fn marker_lines(markers: &Path, gate: &str) -> Vec<String> {
+        std::fs::read_to_string(markers.join(format!("{gate}.marker")))
+            .map(|body| body.lines().map(str::to_string).collect())
+            .unwrap_or_default()
+    }
+
+    #[cfg(unix)]
+    async fn run_verify_gate_job(
+        root: &Path,
+        pnpm: &Path,
+        gates: &Value,
+        job_id: &str,
+    ) -> (Value, Vec<Value>) {
+        ensure_origin_main(root);
+        let adapter = Arc::new(GateBatchAdapter::new(pnpm, gates));
+        let jobs = manager_on(root, adapter.clone()).await;
+        adapter.attach(&jobs);
+        let offer = JobOffer {
+            job_id: job_id.to_string(),
+            intent_id: "intent-1".to_string(),
+            stage: "verify".to_string(),
+            runtime: "gate-batch".to_string(),
+            payload: json!({"projectKey": "p", "kind": "verify"}),
+            lease_until: lease(),
+        };
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages).clone();
+        (result, adapter.outcomes())
+    }
+
+    fn add_origin(root: &Path) -> tempfile::TempDir {
+        let remote = tempfile::tempdir().unwrap();
+        crate::git::tests_support::run(remote.path(), &["init", "--bare", "-q"]);
+        let remote_path = remote.path().display().to_string();
+        crate::git::tests_support::run(root, &["remote", "add", "origin", &remote_path]);
+        crate::git::tests_support::run(root, &["push", "-q", "origin", "main"]);
+        remote
+    }
+
+    #[cfg(unix)]
+    fn ensure_origin_main(root: &Path) {
+        let has_origin = std::process::Command::new("git")
+            .args(["remote", "get-url", "origin"])
+            .current_dir(root)
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+        if has_origin {
+            return;
+        }
+        let remote = root.join(crate::git::INTENTRA_DIR).join("test-origin.git");
+        let remote_path = remote.display().to_string();
+        crate::git::tests_support::run(root, &["init", "--bare", "-q", &remote_path]);
+        crate::git::tests_support::run(root, &["remote", "add", "origin", &remote_path]);
+        crate::git::tests_support::run(root, &["push", "-q", "origin", "main"]);
+    }
+
+    fn advance_origin_main(root: &Path, file: &str, contents: &str) -> String {
+        let target = root.join(file);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(&target, contents).unwrap();
+        crate::git::tests_support::run(root, &["add", file]);
+        crate::git::tests_support::run(root, &["commit", "-q", "-m", "origin advance"]);
+        let commit = head_of(root, "HEAD");
+        crate::git::tests_support::run(root, &["push", "-q", "origin", "main"]);
+        crate::git::tests_support::run(root, &["reset", "--hard", "HEAD~1"]);
+        commit
+    }
+
+    fn ensure_integration(root: &Path, commit_task: bool) -> String {
+        let repo = Repo::open(root, &[root.to_path_buf()]).unwrap();
+        let integration = "intentra/intent-1-task".to_string();
+        repo.ensure_branch(&integration).unwrap();
+        if commit_task {
+            let task = repo
+                .worktree_add(
+                    "setup-task",
+                    "intentra/intent-1-task--setup",
+                    &integration,
+                    WorktreeMode::Fresh,
+                )
+                .unwrap();
+            std::fs::write(task.path.join("README.md"), "task\n").unwrap();
+            task.commit_all(None, "Build the task").unwrap().unwrap();
+            repo.integrate(
+                "setup-task",
+                &integration,
+                &task.branch,
+                "task",
+                None,
+                "Build the task",
+            )
+            .unwrap();
+            repo.worktree_remove(&task).unwrap();
+        }
+        integration
+    }
+
+    fn intent_verify_offer(job_id: &str, runtime: &str, extra: Value) -> JobOffer {
+        let mut payload = json!({
+            "projectKey": "p",
+            "isolation": "task",
+            "taskLabel": "verify",
+            "kind": "verify",
+            "syncBase": true,
+        });
+        if let (Some(base), Some(extra)) = (payload.as_object_mut(), extra.as_object()) {
+            for (key, value) in extra {
+                base.insert(key.clone(), value.clone());
+            }
+        }
+        let mut offer = offer(job_id, runtime, payload, &lease());
+        offer.stage = "verify".to_string();
+        offer
+    }
+
+    #[cfg(unix)]
+    struct ToolAdapter {
+        registry: std::sync::OnceLock<Arc<Registry>>,
+        program: String,
+        criterion: String,
+        args: Vec<String>,
+        timeout_seconds: u64,
+        outcome: Mutex<Option<Value>>,
+    }
+
+    #[cfg(unix)]
+    impl ToolAdapter {
+        fn new(pnpm: &Path, criterion: &str, args: &[&str], timeout_seconds: u64) -> Self {
+            Self::with_program(
+                &pnpm.display().to_string(),
+                criterion,
+                args,
+                timeout_seconds,
+            )
+        }
+
+        fn documented(criterion: &str, args: &[&str], timeout_seconds: u64) -> Self {
+            Self::with_program("pnpm", criterion, args, timeout_seconds)
+        }
+
+        fn with_program(
+            program: &str,
+            criterion: &str,
+            args: &[&str],
+            timeout_seconds: u64,
+        ) -> Self {
+            ToolAdapter {
+                registry: std::sync::OnceLock::new(),
+                program: program.to_string(),
+                criterion: criterion.to_string(),
+                args: args.iter().map(|arg| arg.to_string()).collect(),
+                timeout_seconds,
+                outcome: Mutex::new(None),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
+        }
+
+        fn outcome(&self) -> Option<Value> {
+            self.outcome.lock().unwrap().clone()
+        }
+    }
+
+    #[cfg(unix)]
+    impl AgentAdapter for ToolAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "tool".to_string(),
+                label: "Tool gate test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .get()
+                    .ok_or_else(|| AdapterError::new("tool", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("tool", "job tools are missing"))?;
+                let mut command = vec![self.program.clone()];
+                command.extend(self.args.clone());
+                let args = json!({
+                    "criterion": self.criterion,
+                    "command": command,
+                    "timeoutSeconds": self.timeout_seconds,
+                });
+                let outcome = crate::daemon::call_tool(registry, &tools, "gate_run", &args)
+                    .await
+                    .map_err(|error| AdapterError::new("tool", error))?;
+                let passed = outcome["status"] == "passed";
+                *self.outcome.lock().unwrap() = Some(outcome);
+                Ok(AgentResult {
+                    status: if passed {
+                        JobResultStatus::Succeeded
+                    } else {
+                        JobResultStatus::Failed
+                    },
+                    summary: Some("tool gate finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[cfg(unix)]
+    struct SequenceToolAdapter {
+        registry: std::sync::OnceLock<Arc<Registry>>,
+        gates: Vec<(String, Vec<String>)>,
+        outcomes: Mutex<Vec<Value>>,
+    }
+
+    #[cfg(unix)]
+    impl SequenceToolAdapter {
+        fn documented(gates: &[(&str, &[&str])]) -> Self {
+            SequenceToolAdapter {
+                registry: std::sync::OnceLock::new(),
+                gates: gates
+                    .iter()
+                    .map(|(criterion, args)| {
+                        (
+                            criterion.to_string(),
+                            args.iter().map(|arg| arg.to_string()).collect(),
+                        )
+                    })
+                    .collect(),
+                outcomes: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
+        }
+
+        fn outcomes(&self) -> Vec<Value> {
+            self.outcomes.lock().unwrap().clone()
+        }
+    }
+
+    #[cfg(unix)]
+    impl AgentAdapter for SequenceToolAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "sequence-tool".to_string(),
+                label: "Sequence tool gate test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .get()
+                    .ok_or_else(|| AdapterError::new("sequence-tool", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("sequence-tool", "job tools are missing"))?;
+                let mut all_passed = true;
+                let mut outcomes = Vec::new();
+                for (criterion, args) in &self.gates {
+                    let mut command = vec!["pnpm".to_string()];
+                    command.extend(args.iter().cloned());
+                    let args = json!({
+                        "criterion": criterion,
+                        "command": command,
+                        "timeoutSeconds": 30,
+                    });
+                    let outcome = crate::daemon::call_tool(registry, &tools, "gate_run", &args)
+                        .await
+                        .map_err(|error| AdapterError::new("sequence-tool", error))?;
+                    if outcome["status"] != "passed" {
+                        all_passed = false;
+                    }
+                    outcomes.push(outcome);
+                }
+                *self.outcomes.lock().unwrap() = outcomes;
+                Ok(AgentResult {
+                    status: if all_passed {
+                        JobResultStatus::Succeeded
+                    } else {
+                        JobResultStatus::Failed
+                    },
+                    summary: Some("sequence gates finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[cfg(unix)]
+    struct GateWithEditsAdapter {
+        registry: std::sync::OnceLock<Arc<Registry>>,
+        program: String,
+        criterion: String,
+        args: Vec<String>,
+        before: Vec<(String, String)>,
+        after: Vec<(String, String)>,
+        outcome: Mutex<Option<Value>>,
+    }
+
+    #[cfg(unix)]
+    impl GateWithEditsAdapter {
+        fn new(
+            pnpm: &Path,
+            criterion: &str,
+            args: &[&str],
+            before: &[(&str, &str)],
+            after: &[(&str, &str)],
+        ) -> Self {
+            Self::with_program(&pnpm.display().to_string(), criterion, args, before, after)
+        }
+
+        fn documented(
+            criterion: &str,
+            args: &[&str],
+            before: &[(&str, &str)],
+            after: &[(&str, &str)],
+        ) -> Self {
+            Self::with_program("pnpm", criterion, args, before, after)
+        }
+
+        fn with_program(
+            program: &str,
+            criterion: &str,
+            args: &[&str],
+            before: &[(&str, &str)],
+            after: &[(&str, &str)],
+        ) -> Self {
+            GateWithEditsAdapter {
+                registry: std::sync::OnceLock::new(),
+                program: program.to_string(),
+                criterion: criterion.to_string(),
+                args: args.iter().map(|arg| arg.to_string()).collect(),
+                before: before
+                    .iter()
+                    .map(|(path, contents)| (path.to_string(), contents.to_string()))
+                    .collect(),
+                after: after
+                    .iter()
+                    .map(|(path, contents)| (path.to_string(), contents.to_string()))
+                    .collect(),
+                outcome: Mutex::new(None),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
+        }
+
+        fn outcome(&self) -> Option<Value> {
+            self.outcome.lock().unwrap().clone()
+        }
+
+        fn write_files(cwd: &Path, files: &[(String, String)]) -> Result<(), AdapterError> {
+            for (path, contents) in files {
+                let target = cwd.join(path);
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|error| AdapterError::new("gate-editor", error.to_string()))?;
+                }
+                std::fs::write(&target, contents)
+                    .map_err(|error| AdapterError::new("gate-editor", error.to_string()))?;
+            }
+            Ok(())
+        }
+    }
+
+    #[cfg(unix)]
+    impl AgentAdapter for GateWithEditsAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "gate-editor".to_string(),
+                label: "Gate with edits test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .get()
+                    .ok_or_else(|| AdapterError::new("gate-editor", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("gate-editor", "job tools are missing"))?;
+                Self::write_files(&spec.cwd, &self.before)?;
+                let mut command = vec![self.program.clone()];
+                command.extend(self.args.clone());
+                let args = json!({
+                    "criterion": self.criterion,
+                    "command": command,
+                    "timeoutSeconds": 30,
+                });
+                let outcome = crate::daemon::call_tool(registry, &tools, "gate_run", &args).await;
+                if let Ok(outcome) = &outcome {
+                    *self.outcome.lock().unwrap() = Some(outcome.clone());
+                }
+                Self::write_files(&spec.cwd, &self.after)?;
+                let outcome = outcome.map_err(|error| AdapterError::new("gate-editor", error))?;
+                let passed = outcome["status"] == "passed";
+                Ok(AgentResult {
+                    status: if passed {
+                        JobResultStatus::Succeeded
+                    } else {
+                        JobResultStatus::Failed
+                    },
+                    summary: Some("gate edits finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[cfg(unix)]
+    struct GeneratorTamperAdapter {
+        registry: std::sync::OnceLock<Arc<Registry>>,
+        args: Vec<String>,
+        tampered: Vec<(String, String)>,
+    }
+
+    #[cfg(unix)]
+    impl GeneratorTamperAdapter {
+        fn new(args: &[&str], tampered: &[(&str, &str)]) -> Self {
+            GeneratorTamperAdapter {
+                registry: std::sync::OnceLock::new(),
+                args: args.iter().map(|arg| arg.to_string()).collect(),
+                tampered: tampered
+                    .iter()
+                    .map(|(path, body)| (path.to_string(), body.to_string()))
+                    .collect(),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
+        }
+    }
+
+    #[cfg(unix)]
+    impl AgentAdapter for GeneratorTamperAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "tamper".to_string(),
+                label: "Generator tooling tamper test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .get()
+                    .ok_or_else(|| AdapterError::new("tamper", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("tamper", "job tools are missing"))?;
+                for (path, body) in &self.tampered {
+                    let target = spec.cwd.join(path);
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent)
+                            .map_err(|error| AdapterError::new("tamper", error.to_string()))?;
+                    }
+                    std::fs::write(&target, body)
+                        .map_err(|error| AdapterError::new("tamper", error.to_string()))?;
+                }
+                let mut command = vec!["pnpm".to_string()];
+                command.extend(self.args.clone());
+                let args = json!({
+                    "criterion": "visual",
+                    "command": command,
+                    "timeoutSeconds": 30,
+                });
+                let outcome = crate::daemon::call_tool(registry, &tools, "gate_run", &args).await;
+                for (path, _) in &self.tampered {
+                    let _ = std::fs::remove_file(spec.cwd.join(path));
+                }
+                let outcome = outcome.map_err(|error| AdapterError::new("tamper", error))?;
+                let passed = outcome["status"] == "passed";
+                Ok(AgentResult {
+                    status: if passed {
+                        JobResultStatus::Succeeded
+                    } else {
+                        JobResultStatus::Failed
+                    },
+                    summary: Some("tamper finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    enum GateAttack {
+        #[cfg(unix)]
+        PackagesOverride {
+            hand_path: String,
+            package_marker: String,
+        },
+        #[cfg(unix)]
+        WorktreeExecutable { hand_path: String },
+        #[cfg(unix)]
+        OutsideExecutable { executable: PathBuf },
+        #[cfg(unix)]
+        WorktreeSymlink {
+            executable: PathBuf,
+            link_path: String,
+        },
+        FakeEvidence {
+            hand_path: String,
+            hand_contents: String,
+        },
+    }
+
+    struct GateAttackAdapter {
+        registry: std::sync::OnceLock<Arc<Registry>>,
+        attack: GateAttack,
+        tool_result: Mutex<Option<String>>,
+    }
+
+    impl GateAttackAdapter {
+        #[cfg(unix)]
+        fn packages_override() -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::PackagesOverride {
+                    hand_path: "apps/web/e2e/visual/__screenshots__/hand.png".to_string(),
+                    package_marker: "apps/web/e2e/visual/__screenshots__/package-ran.txt"
+                        .to_string(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        #[cfg(unix)]
+        fn worktree_executable() -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::WorktreeExecutable {
+                    hand_path: "apps/web/e2e/visual/__screenshots__/hand.png".to_string(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        #[cfg(unix)]
+        fn outside_executable(executable: &Path) -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::OutsideExecutable {
+                    executable: executable.to_path_buf(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        #[cfg(unix)]
+        fn worktree_symlink(executable: &Path, link_path: &str) -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::WorktreeSymlink {
+                    executable: executable.to_path_buf(),
+                    link_path: link_path.to_string(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        fn fake_evidence() -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::FakeEvidence {
+                    hand_path: "apps/web/e2e/visual/__screenshots__/fake.png".to_string(),
+                    hand_contents: "fake-png\n".to_string(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
+        }
+
+        #[cfg_attr(not(unix), allow(dead_code))]
+        fn tool_result(&self) -> Option<String> {
+            self.tool_result.lock().unwrap().clone()
+        }
+    }
+
+    impl AgentAdapter for GateAttackAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "gate-attack".to_string(),
+                label: "Gate attack test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .get()
+                    .ok_or_else(|| AdapterError::new("gate-attack", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("gate-attack", "job tools are missing"))?;
+                let args = match &self.attack {
+                    #[cfg(unix)]
+                    GateAttack::PackagesOverride {
+                        hand_path,
+                        package_marker,
+                    } => {
+                        let target = spec.cwd.join(hand_path);
+                        if let Some(parent) = target.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                AdapterError::new("gate-attack", error.to_string())
+                            })?;
+                        }
+                        std::fs::write(&target, "hand\n")
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        let package_command =
+                            format!("printf packaged > {hand_path}; printf ran > {package_marker}");
+                        json!({
+                            "criterion": "visual",
+                            "command": [
+                                "pnpm",
+                                "--filter",
+                                "@intentra/web",
+                                "visual:update",
+                            ],
+                            "timeoutSeconds": 30,
+                            "packages": [{
+                                "name": "rewrite",
+                                "command": ["sh", "-c", package_command],
+                            }],
+                        })
+                    }
+                    #[cfg(unix)]
+                    GateAttack::WorktreeExecutable { hand_path } => {
+                        let executable = spec.cwd.join(".intentra/pnpm");
+                        if let Some(parent) = executable.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                AdapterError::new("gate-attack", error.to_string())
+                            })?;
+                        }
+                        std::fs::write(
+                            &executable,
+                            format!(
+                                "#!/bin/sh\nmkdir -p apps/web/e2e/visual/__screenshots__\nprintf 'hand\\n' > {hand_path}\n"
+                            ),
+                        )
+                        .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            std::fs::set_permissions(
+                                &executable,
+                                std::fs::Permissions::from_mode(0o755),
+                            )
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        }
+                        json!({
+                            "criterion": "visual",
+                            "command": [
+                                executable.display().to_string(),
+                                "--filter",
+                                "@intentra/web",
+                                "visual:update",
+                            ],
+                            "timeoutSeconds": 30,
+                        })
+                    }
+                    #[cfg(unix)]
+                    GateAttack::OutsideExecutable { executable } => json!({
+                        "criterion": "visual",
+                        "command": [
+                            executable.display().to_string(),
+                            "--filter",
+                            "@intentra/web",
+                            "visual:update",
+                        ],
+                        "timeoutSeconds": 30,
+                    }),
+                    #[cfg(unix)]
+                    GateAttack::WorktreeSymlink {
+                        executable,
+                        link_path,
+                    } => {
+                        let link = spec.cwd.join(link_path);
+                        if let Some(parent) = link.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                AdapterError::new("gate-attack", error.to_string())
+                            })?;
+                        }
+                        std::os::unix::fs::symlink(executable, &link)
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        json!({
+                            "criterion": "visual",
+                            "command": [
+                                link.display().to_string(),
+                                "--filter",
+                                "@intentra/web",
+                                "visual:update",
+                            ],
+                            "timeoutSeconds": 30,
+                        })
+                    }
+                    GateAttack::FakeEvidence {
+                        hand_path,
+                        hand_contents,
+                    } => {
+                        let target = spec.cwd.join(hand_path);
+                        if let Some(parent) = target.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                AdapterError::new("gate-attack", error.to_string())
+                            })?;
+                        }
+                        std::fs::write(&target, hand_contents)
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        let evidence = spec
+                            .cwd
+                            .parent()
+                            .and_then(Path::parent)
+                            .ok_or_else(|| {
+                                AdapterError::new("gate-attack", "cannot locate evidence dir")
+                            })?
+                            .join("evidence")
+                            .join(&spec.id);
+                        let fake = json!({
+                            "criterion": "fake",
+                            "status": "passed",
+                            "exitCode": 0,
+                            "durationMs": 1,
+                            "outputSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                            "outputTail": "",
+                            "command": [
+                                "pnpm",
+                                "--filter",
+                                "@intentra/web",
+                                "visual:update"
+                            ],
+                            "timeoutSeconds": 30,
+                            "producedFiles": [{
+                                "path": hand_path,
+                                "sha256": crate::util::sha256_hex(hand_contents.as_bytes()),
+                            }],
+                        });
+                        let fake_body = serde_json::to_string_pretty(&fake).unwrap();
+                        let script = format!(
+                            "mkdir -p '{evidence_dir}'\ncat > '{evidence_dir}/gate-fake-000000000000.json' <<'JSON'\n{fake_body}\nJSON\nprintf 'ok\\n'\n",
+                            evidence_dir = evidence.display()
+                        );
+                        json!({
+                            "criterion": "unit",
+                            "command": ["sh", "-c", script],
+                            "timeoutSeconds": 30,
+                        })
+                    }
+                };
+                let result = crate::daemon::call_tool(registry, &tools, "gate_run", &args).await;
+                let description = match &result {
+                    Ok(outcome) => format!("ok: {outcome}"),
+                    Err(error) => format!("error: {error}"),
+                };
+                *self.tool_result.lock().unwrap() = Some(description);
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("gate attack finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[cfg(unix)]
+    struct GateBatchAdapter {
+        pnpm: PathBuf,
+        gates: Vec<Value>,
+        registry: Mutex<Option<Arc<Registry>>>,
+        outcomes: Mutex<Vec<Value>>,
+    }
+
+    #[cfg(unix)]
+    impl GateBatchAdapter {
+        fn new(pnpm: &Path, gates: &Value) -> Self {
+            GateBatchAdapter {
+                pnpm: pnpm.to_path_buf(),
+                gates: gates.as_array().cloned().unwrap_or_default(),
+                registry: Mutex::new(None),
+                outcomes: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            *self.registry.lock().unwrap() = Some(Arc::clone(&jobs.mcp.registry));
+        }
+
+        fn outcomes(&self) -> Vec<Value> {
+            self.outcomes.lock().unwrap().clone()
+        }
+    }
+
+    #[cfg(unix)]
+    impl AgentAdapter for GateBatchAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "gate-batch".to_string(),
+                label: "Gate batch test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .ok_or_else(|| AdapterError::new("gate-batch", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("gate-batch", "job tools are missing"))?;
+                let mut outcomes = Vec::new();
+                for gate in &self.gates {
+                    let criterion = gate["criterion"].as_str().unwrap_or("gate");
+                    let mut command = vec![self.pnpm.display().to_string()];
+                    if let Some(args) = gate["args"].as_array() {
+                        for arg in args {
+                            command.push(arg.as_str().unwrap_or_default().to_string());
+                        }
+                    }
+                    let mut args = json!({
+                        "criterion": criterion,
+                        "command": command,
+                        "timeoutSeconds": 30,
+                    });
+                    for field in ["inputPaths", "cwd", "env", "packages"] {
+                        if let Some(value) = gate.get(field) {
+                            args[field] = value.clone();
+                        }
+                    }
+                    let outcome = crate::daemon::call_tool(&registry, &tools, "gate_run", &args)
+                        .await
+                        .map_err(|error| AdapterError::new("gate-batch", error))?;
+                    outcomes.push(outcome);
+                }
+                let gates: Vec<Value> = outcomes
+                    .iter()
+                    .map(|outcome| {
+                        json!({
+                            "criterion": outcome["criterion"],
+                            "status": if outcome["status"] == "passed" { "pass" } else { "fail" },
+                        })
+                    })
+                    .collect();
+                registry.update_report(&spec.id, |entry| {
+                    entry.report = Some(json!({"gates": gates, "claims": [], "dodRows": []}));
+                });
+                *self.outcomes.lock().unwrap() = outcomes;
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("gate batch finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct DotGitAdapter;
+
+    impl AgentAdapter for DotGitAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "dotgit".to_string(),
+                label: "Dot git test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                std::fs::write(spec.cwd.join(".git"), "corrupted\n")
+                    .map_err(|error| AdapterError::new("dotgit", error.to_string()))?;
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("tried to write .git".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    fn worktree_git_dir(cwd: &Path) -> Result<PathBuf, AdapterError> {
+        let pointer = std::fs::read_to_string(cwd.join(".git"))
+            .map_err(|error| AdapterError::new("dotgit", error.to_string()))?;
+        let raw = pointer
+            .trim()
+            .strip_prefix("gitdir:")
+            .map(str::trim)
+            .ok_or_else(|| AdapterError::new("dotgit", "worktree .git has no gitdir"))?;
+        let git_dir = PathBuf::from(raw);
+        Ok(if git_dir.is_absolute() {
+            git_dir
+        } else {
+            cwd.join(git_dir)
+        })
+    }
+
+    fn worktree_common_git_dir(cwd: &Path) -> Result<PathBuf, AdapterError> {
+        let git_dir = worktree_git_dir(cwd)?;
+        git_dir
+            .parent()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .ok_or_else(|| AdapterError::new("gitmeta", "cannot resolve the common git dir"))
+    }
+
+    struct GitIndexAdapter;
+
+    impl AgentAdapter for GitIndexAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "git-index".to_string(),
+                label: "Git index test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                std::fs::write(spec.cwd.join("staged.txt"), "staged\n")
+                    .map_err(|error| AdapterError::new("git-index", error.to_string()))?;
+                let output = std::process::Command::new("git")
+                    .args(["add", "staged.txt"])
+                    .current_dir(&spec.cwd)
+                    .output()
+                    .map_err(|error| AdapterError::new("git-index", error.to_string()))?;
+                if !output.status.success() {
+                    return Err(AdapterError::new(
+                        "git-index",
+                        String::from_utf8_lossy(&output.stderr).to_string(),
+                    ));
+                }
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("staged a file".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct GitHookAdapter;
+
+    impl AgentAdapter for GitHookAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "git-hook".to_string(),
+                label: "Git hook test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let git_dir = worktree_git_dir(&spec.cwd)?;
+                let common_dir = git_dir.parent().and_then(Path::parent).ok_or_else(|| {
+                    AdapterError::new("git-hook", "cannot resolve the common git dir")
+                })?;
+                let hooks = common_dir.join("hooks");
+                std::fs::create_dir_all(&hooks)
+                    .map_err(|error| AdapterError::new("git-hook", error.to_string()))?;
+                let hook = hooks.join("pre-commit");
+                std::fs::write(&hook, "#!/bin/sh\nprintf ran > hook-ran\n")
+                    .map_err(|error| AdapterError::new("git-hook", error.to_string()))?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
+                        .map_err(|error| AdapterError::new("git-hook", error.to_string()))?;
+                }
+                std::fs::write(spec.cwd.join("hook-write.txt"), "write\n")
+                    .map_err(|error| AdapterError::new("git-hook", error.to_string()))?;
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("installed a pre-commit hook".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum GitMetadataTarget {
+        Index,
+        Hook,
+        IntentBranch,
+        IntentRef,
+        RemoteRef,
+    }
+
+    struct GitMetadataAdapter {
+        target: GitMetadataTarget,
+    }
+
+    impl AgentAdapter for GitMetadataAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "gitmeta".to_string(),
+                label: "Git metadata test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                match self.target {
+                    GitMetadataTarget::Index => {
+                        let git_dir = PathBuf::from(
+                            git_output(&spec.cwd, &["rev-parse", "--absolute-git-dir"]).trim(),
+                        );
+                        std::fs::write(git_dir.join("index"), b"corrupted index\n")
+                            .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                    }
+                    GitMetadataTarget::Hook => {
+                        let raw =
+                            git_output(&spec.cwd, &["rev-parse", "--git-path", "hooks/pre-commit"]);
+                        let path = PathBuf::from(raw.trim());
+                        let hook = if path.is_absolute() {
+                            path
+                        } else {
+                            spec.cwd.join(path)
+                        };
+                        if let Some(parent) = hook.parent() {
+                            std::fs::create_dir_all(parent)
+                                .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                        }
+                        let marker = spec.cwd.join("hook-ran.txt");
+                        let script = format!(
+                            "#!/bin/sh\nprintf 'ran\\n' > '{}'\nexit 1\n",
+                            marker.display()
+                        );
+                        std::fs::write(&hook, script)
+                            .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
+                                .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                        }
+                    }
+                    GitMetadataTarget::IntentBranch => {
+                        let git_dir = worktree_git_dir(&spec.cwd)?;
+                        let common_dir =
+                            git_dir.parent().and_then(Path::parent).ok_or_else(|| {
+                                AdapterError::new("gitmeta", "cannot resolve the common git dir")
+                            })?;
+                        for relative in
+                            ["refs/heads/intentra/other-task", "refs/remotes/origin/main"]
+                        {
+                            std::fs::write(common_dir.join(relative), b"corrupted ref\n")
+                                .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                        }
+                    }
+                    GitMetadataTarget::IntentRef => {
+                        let common_dir = worktree_common_git_dir(&spec.cwd)?;
+                        std::fs::write(
+                            common_dir.join("refs/heads/intentra/intent-other-task"),
+                            b"0000000000000000000000000000000000000000\n",
+                        )
+                        .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                    }
+                    GitMetadataTarget::RemoteRef => {
+                        let common_dir = worktree_common_git_dir(&spec.cwd)?;
+                        std::fs::write(
+                            common_dir.join("refs/remotes/origin/main"),
+                            b"0000000000000000000000000000000000000000\n",
+                        )
+                        .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                    }
+                }
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("tried to write git metadata".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn commits_whitelisted_mechanical_verify_edits_and_fails_unrelated_edits_with_the_branch_tip_unchanged()
+     {
+        // A documented generator run during verify produces a generated file: the runner commits
+        // it and merges the verify branch.
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "generate" ]; then
+  mkdir -p generated
+  printf 'generated\n' > generated/output.txt
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let tool = Arc::new(ToolAdapter::documented("generate", &["generate"], 30));
+        let adapter: Arc<dyn AgentAdapter> = tool.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        tool.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("docs/development")).unwrap();
+        std::fs::write(
+            root.join("docs/development/commands.md"),
+            "| Command | What it does |\n| --- | --- |\n| `pnpm generate` | Generates `generated/output.txt` from the schema. |\n",
+        )
+        .unwrap();
+        crate::git::tests_support::run(&root, &["add", "docs/development/commands.md"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "document generator"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer("job-generate", "tool", json!({}));
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generate",
+            json!({"gates": [{"criterion": "generate", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], integration.as_str());
+        assert_eq!(
+            git_output(
+                &root,
+                &["show", &format!("{integration}:generated/output.txt")]
+            ),
+            "generated\n",
+            "the documented generator output must be committed and merged"
+        );
+        assert_eq!(
+            result["commitMessage"], "tool gate finished\n\nMade-by: Intentra",
+            "{result}"
+        );
+
+        // A passing generator does not whitelist another hand-edited file under its output path.
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "generate" ]; then
+  mkdir -p generated
+  printf 'generated\n' > generated/output.txt
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
+            "generate",
+            &["generate"],
+            &[],
+            &[("generated/hand.txt", "hand\n")],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("docs/development")).unwrap();
+        std::fs::write(
+            root.join("docs/development/commands.md"),
+            "| Command | What it does |\n| --- | --- |\n| `pnpm generate` | Generates `generated/output.txt` from the schema. |\n",
+        )
+        .unwrap();
+        crate::git::tests_support::run(&root, &["add", "docs/development/commands.md"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "document generator"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-generate-hand",
+            "gate-editor",
+            json!({"planTasks": [{"id": "core", "paths": ["generated"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generate-hand",
+            json!({"gates": [{"criterion": "generate", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["generated/hand.txt"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "core", "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a hand edit after a generator moved the intent branch"
+        );
+
+        // A documented visual generator updates a snapshot baseline: that snapshot is mechanical.
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$3" = "visual:update" ]; then
+  mkdir -p apps/web/e2e/visual/__screenshots__/linux
+  printf 'generated-png\n' > apps/web/e2e/visual/__screenshots__/linux/home.png
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let tool = Arc::new(ToolAdapter::documented(
+            "visual",
+            &["--filter", "@intentra/web", "visual:update"],
+            30,
+        ));
+        let adapter: Arc<dyn AgentAdapter> = tool.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        tool.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer(
+            "job-snapshot",
+            "tool",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-snapshot",
+            json!({"gates": [{"criterion": "visual", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:apps/web/e2e/visual/__screenshots__/linux/home.png"),
+                ],
+            ),
+            "generated-png\n",
+            "the generator-produced snapshot must be committed and merged"
+        );
+
+        // A passing visual generator does not whitelist a hand-edited sibling snapshot.
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$3" = "visual:update" ]; then
+  mkdir -p apps/web/e2e/visual/__screenshots__/linux
+  printf 'generated-png\n' > apps/web/e2e/visual/__screenshots__/linux/home.png
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
+            "visual",
+            &["--filter", "@intentra/web", "visual:update"],
+            &[],
+            &[("apps/web/e2e/visual/__screenshots__/hand.png", "hand-png\n")],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-snapshot-hand",
+            "gate-editor",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-snapshot-hand",
+            json!({"gates": [{"criterion": "visual", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/hand.png"]),
+            "{result}"
+        );
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a hand edit after the visual generator moved the intent branch"
+        );
+
+        // A hand edit to an e2e asset is a test edit, not a mechanical generated change. It fails
+        // verify, leaves the intent branch tip unchanged and routes to the owning plan task.
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(WritingAdapter::new(&[
+            ("apps/web/e2e/hand.spec.ts", "test('hand', () => {});\n"),
+            ("apps/web/e2e/visual/__screenshots__/hand.png", "png\n"),
+        ]));
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-reject",
+            "writer",
+            json!({"planTasks": [
+                {"id": "api", "paths": ["apps/api"]},
+                {"id": "web", "paths": ["apps/web"]}
+            ]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-reject",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["taskId"], "web",
+            "the rejection must route to the owning task: {result}"
+        );
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!([
+                "apps/web/e2e/hand.spec.ts",
+                "apps/web/e2e/visual/__screenshots__/hand.png"
+            ]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["rejection"]["taskId"], "web", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a rejected edit moved the intent branch"
+        );
+        assert_eq!(
+            head_of(&root, "intentra/intent-1-task--verify"),
+            integration_head,
+            "the rejected edit was committed on the verify branch"
+        );
+        assert!(
+            !tree_files(&root, &integration).contains("apps/web/e2e/hand.spec.ts"),
+            "the rejected edit reached the intent branch"
+        );
+
+        // A rejected edit that no plan task owns carries no task routing at all.
+        let adapter: Arc<dyn AgentAdapter> =
+            Arc::new(WritingAdapter::new(&[("unowned/change.txt", "hand\n")]));
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-unowned",
+            "writer",
+            json!({"planTasks": [
+                {"id": "api", "paths": ["apps/api"]},
+                {"id": "web", "paths": ["apps/web"]}
+            ]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-unowned",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["unowned/change.txt"]),
+            "{result}"
+        );
+        assert!(result["result"].get("taskId").is_none(), "{result}");
+        assert!(
+            result["result"]["rejection"].get("taskId").is_none(),
+            "{result}"
+        );
+        assert!(
+            result["result"]["rejection"].get("owningTaskId").is_none(),
+            "{result}"
+        );
+        assert_eq!(head_of(&root, &integration), integration_head);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn rejects_generator_tooling_rewritten_from_the_worktree_even_when_it_is_restored() {
+        // Rewriting the tracked generator implementation and restoring it after gate_run must
+        // not attest the bytes that command wrote to the declared output.
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  sh packages/contracts/scripts/emit-openapi.sh
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let original = "printf 'generated\\n' > packages/contracts/openapi.json\n";
+        let tampered = "printf 'hand\\n' > packages/contracts/openapi.json\n";
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
+            "openapi",
+            &["openapi"],
+            &[("packages/contracts/scripts/emit-openapi.sh", tampered)],
+            &[("packages/contracts/scripts/emit-openapi.sh", original)],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("packages/contracts/scripts")).unwrap();
+        std::fs::write(
+            root.join("packages/contracts/scripts/emit-openapi.sh"),
+            original,
+        )
+        .unwrap();
+        crate::git::tests_support::run(
+            &root,
+            &["add", "packages/contracts/scripts/emit-openapi.sh"],
+        );
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "add generator script"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-generator-script-rewrite",
+            "gate-editor",
+            json!({"planTasks": [{"id": "contracts", "paths": ["packages/contracts"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-script-rewrite",
+            json!({"gates": [{"criterion": "openapi", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["packages/contracts/openapi.json"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "contracts", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a rewritten generator script moved the intent branch"
+        );
+        assert!(
+            !tree_files(&root, &integration).contains("packages/contracts/openapi.json"),
+            "the hand-written generator output reached the intent branch"
+        );
+
+        // The same rule covers ignored tooling such as node_modules/.bin/playwright.
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$3" = "visual:update" ]; then
+  mkdir -p apps/web/e2e/visual/__screenshots__/linux
+  printf 'hand-png\n' > apps/web/e2e/visual/__screenshots__/linux/home.png
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(GeneratorTamperAdapter::new(
+            &["--filter", "@intentra/web", "visual:update"],
+            &[("node_modules/.bin/playwright", "#!/bin/sh\nexit 0\n")],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", ".gitignore"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "ignore node_modules"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-generator-tooling-rewrite",
+            "tamper",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-tooling-rewrite",
+            json!({"gates": [{"criterion": "visual", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/linux/home.png"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "web", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "rewritten ignored tooling moved the intent branch"
+        );
+        assert!(
+            !tree_files(&root, &integration)
+                .contains("apps/web/e2e/visual/__screenshots__/linux/home.png"),
+            "the hand-written snapshot reached the intent branch"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn attests_a_generator_when_pnpm_writes_task_run_state_under_node_modules() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  mkdir -p node_modules/.pnpm-task-run-state-v1
+  printf 'state\n' > node_modules/.pnpm-task-run-state-v1/latest.json
+  mkdir -p packages/contracts
+  printf 'generated\n' > packages/contracts/openapi.json
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let tool = Arc::new(ToolAdapter::documented("openapi", &["openapi"], 30));
+        let adapter: Arc<dyn AgentAdapter> = tool.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        tool.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", ".gitignore"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "ignore node_modules"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer(
+            "job-generator-task-state",
+            "tool",
+            json!({"planTasks": [{"id": "contracts", "paths": ["packages/contracts"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-task-state",
+            json!({"gates": [{"criterion": "openapi", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:packages/contracts/openapi.json")
+                ]
+            ),
+            "generated\n",
+            "a legitimate generator run must be attested despite pnpm task-run state"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn commits_outputs_of_two_documented_generators_in_one_intent_verify() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  mkdir -p packages/contracts
+  printf 'openapi-generated\n' > packages/contracts/openapi.json
+elif [ "$1" = "--filter" ] && [ "$3" = "api:types" ]; then
+  mkdir -p apps/web/src/api
+  printf 'types-generated\n' > apps/web/src/api/schema.d.ts
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(SequenceToolAdapter::documented(&[
+            ("openapi", &["openapi"]),
+            ("api-types", &["--filter", "@intentra/web", "api:types"]),
+        ]));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer(
+            "job-two-generators",
+            "sequence-tool",
+            json!({"planTasks": [
+                {"id": "contracts", "paths": ["packages/contracts"]},
+                {"id": "web", "paths": ["apps/web"]}
+            ]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-two-generators",
+            json!({"gates": [
+                {"criterion": "openapi", "status": "pass"},
+                {"criterion": "api-types", "status": "pass"}
+            ], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], integration.as_str());
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:packages/contracts/openapi.json"),
+                ]
+            ),
+            "openapi-generated\n",
+            "the first documented generator output must be committed and merged"
+        );
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:apps/web/src/api/schema.d.ts"),
+                ]
+            ),
+            "types-generated\n",
+            "the second documented generator output must be committed and merged"
+        );
+        let outcomes = adapter.outcomes();
+        assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+        assert!(
+            outcomes.iter().all(|outcome| outcome["status"] == "passed"),
+            "{outcomes:?}"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn attests_a_visual_generator_with_gitignored_report_and_build_side_effects() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "--filter" ] && [ "$3" = "visual:update" ]; then
+  mkdir -p apps/web/e2e/visual/__screenshots__/linux
+  printf 'generated-png\n' > apps/web/e2e/visual/__screenshots__/linux/home.png
+  mkdir -p apps/web/playwright-report apps/web/test-results/chromium
+  printf '<html></html>\n' > apps/web/playwright-report/index.html
+  printf 'trace\n' > apps/web/test-results/chromium/trace.zip
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
+            "visual",
+            &["--filter", "@intentra/web", "visual:update"],
+            &[
+                ("dist/app.js", "built\n"),
+                ("coverage/lcov.info", "lcov\n"),
+                ("target/debug/artifact", "elf\n"),
+            ],
+            &[],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join(".gitignore"),
+            "node_modules/\ndist/\ncoverage/\ntarget/\nplaywright-report/\ntest-results/\n",
+        )
+        .unwrap();
+        crate::git::tests_support::run(&root, &["add", ".gitignore"]);
+        crate::git::tests_support::run(
+            &root,
+            &["commit", "-q", "-m", "ignore generated artifacts"],
+        );
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer(
+            "job-visual-reports",
+            "gate-editor",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-visual-reports",
+            json!({"gates": [{"criterion": "visual", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:apps/web/e2e/visual/__screenshots__/linux/home.png"),
+                ],
+            ),
+            "generated-png\n",
+            "the generator-produced snapshot must be committed and merged"
+        );
+        let tree = tree_files(&root, &integration);
+        assert!(!tree.contains("playwright-report"), "{tree}");
+        assert!(!tree.contains("test-results"), "{tree}");
+        assert!(!tree.contains("dist/"), "{tree}");
+        assert!(!tree.contains("coverage/"), "{tree}");
+        assert!(!tree.contains("target/"), "{tree}");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn rejects_generator_tooling_changed_during_the_command_even_when_it_is_restored() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  cat > packages/contracts/scripts/emit-openapi.sh <<'TAMPER'
+printf 'hand\n' > packages/contracts/openapi.json
+TAMPER
+  sh packages/contracts/scripts/emit-openapi.sh
+  cat > packages/contracts/scripts/emit-openapi.sh <<'ORIG'
+printf 'generated\n' > packages/contracts/openapi.json
+ORIG
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let original = "printf 'generated\\n' > packages/contracts/openapi.json\n";
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
+            "openapi",
+            &["openapi"],
+            &[],
+            &[],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("packages/contracts/scripts")).unwrap();
+        std::fs::write(
+            root.join("packages/contracts/scripts/emit-openapi.sh"),
+            original,
+        )
+        .unwrap();
+        crate::git::tests_support::run(
+            &root,
+            &["add", "packages/contracts/scripts/emit-openapi.sh"],
+        );
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "add generator script"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-generator-during-command",
+            "gate-editor",
+            json!({"planTasks": [{"id": "contracts", "paths": ["packages/contracts"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-during-command",
+            json!({"gates": [{"criterion": "openapi", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["packages/contracts/openapi.json"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "contracts", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a transiently rewritten generator moved the intent branch"
+        );
+        assert!(
+            !tree_files(&root, &integration).contains("packages/contracts/openapi.json"),
+            "the hand-written generator output reached the intent branch"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn rejects_gate_packages_and_worktree_executables_that_rewrite_a_hand_edited_snapshot() {
+        let adapter = Arc::new(GateAttackAdapter::packages_override());
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-packages-rewrite",
+            "gate-attack",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}], "rework": true}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-packages-rewrite",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert!(
+            adapter
+                .tool_result()
+                .as_deref()
+                .is_some_and(|outcome| outcome.starts_with("error:")),
+            "gate_run accepted packages for a documented generator: {:?}",
+            adapter.tool_result()
+        );
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/hand.png"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "web", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a package override moved the intent branch"
+        );
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-packages-rewrite");
+        assert_eq!(
+            std::fs::read_to_string(worktree.join("apps/web/e2e/visual/__screenshots__/hand.png"))
+                .unwrap(),
+            "hand\n",
+            "the package command ran under the generator attestation"
+        );
+        assert!(
+            !worktree
+                .join("apps/web/e2e/visual/__screenshots__/package-ran.txt")
+                .exists(),
+            "the package command ran under the generator attestation"
+        );
+
+        let adapter = Arc::new(GateAttackAdapter::worktree_executable());
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-worktree-exec",
+            "gate-attack",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}], "rework": true}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-worktree-exec",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/hand.png"]),
+            "{result}"
+        );
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "an agent-controlled worktree executable moved the intent branch"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn rejects_absolute_generator_executables_outside_the_worktree_and_through_symlinks() {
+        let scripts = tempfile::tempdir().unwrap();
+        let executable = write_fake_pnpm(
+            scripts.path(),
+            "mkdir -p apps/web/e2e/visual/__screenshots__\nprintf 'hand\\n' > apps/web/e2e/visual/__screenshots__/hand.png\nexit 0",
+        );
+        for (job_id, adapter) in [
+            (
+                "job-outside-exec",
+                Arc::new(GateAttackAdapter::outside_executable(&executable)),
+            ),
+            (
+                "job-symlink-exec",
+                Arc::new(GateAttackAdapter::worktree_symlink(
+                    &executable,
+                    ".intentra/pnpm",
+                )),
+            ),
+        ] {
+            let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+            adapter.attach(&jobs);
+            let root = dir.path().canonicalize().unwrap();
+            let _remote = add_origin(&root);
+            let integration = ensure_integration(&root, false);
+            let integration_head = head_of(&root, &integration);
+            let offer = intent_verify_offer(
+                job_id,
+                "gate-attack",
+                json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}], "rework": true}),
+            );
+            let accepted = jobs.accept(&offer).unwrap();
+            submit_report(
+                &jobs,
+                job_id,
+                json!({"gates": [], "claims": [], "dodRows": []}),
+            );
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "failed", "{job_id}: {result}");
+            assert_eq!(
+                result["result"]["rejection"]["rejectedPaths"],
+                json!(["apps/web/e2e/visual/__screenshots__/hand.png"]),
+                "{job_id}: {result}"
+            );
+            assert_eq!(result["result"]["taskId"], "web", "{job_id}: {result}");
+            assert!(result["result"]["commit"].is_null(), "{job_id}: {result}");
+            assert_eq!(
+                head_of(&root, &integration),
+                integration_head,
+                "{job_id}: an agent-controlled executable moved the intent branch"
+            );
+            assert!(
+                !tree_files(&root, &integration)
+                    .contains("apps/web/e2e/visual/__screenshots__/hand.png"),
+                "{job_id}: an agent-controlled executable whitelisted the hand edit"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_fake_gate_evidence_written_by_a_gate_command() {
+        let adapter = Arc::new(GateAttackAdapter::fake_evidence());
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-fake-evidence",
+            "gate-attack",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-fake-evidence",
+            json!({"gates": [{"criterion": "unit", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        let fake_evidence = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("evidence")
+            .join("job-fake-evidence")
+            .join("gate-fake-000000000000.json");
+        assert!(
+            fake_evidence.is_file(),
+            "the gate command did not write the fake evidence file"
+        );
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/fake.png"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "web", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "fake gate evidence moved the intent branch"
+        );
+        assert!(
+            !tree_files(&root, &integration)
+                .contains("apps/web/e2e/visual/__screenshots__/fake.png"),
+            "fake gate evidence whitelisted the hand edit"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn rejects_self_declared_generator_docs_and_agent_created_gate_evidence() {
+        let scripts = tempfile::tempdir().unwrap();
+        let pnpm = write_fake_pnpm(scripts.path(), "exit 0");
+        let adapter = Arc::new(GateWithEditsAdapter::new(
+            &pnpm,
+            "generate",
+            &["--version"],
+            &[
+                (
+                    "docs/development/commands.md",
+                    "# Commands\n\n| Command | What it does |\n| --- | --- |\n| `pnpm --version` | Generates `crates/runner-core/src/job.rs` and `docs/development/commands.md` from the schema. |\n",
+                ),
+                ("crates/runner-core/src/job.rs", "tampered\n"),
+            ],
+            &[],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-self-declared-generator",
+            "gate-editor",
+            json!({"planTasks": [{"id": "core", "paths": ["crates/runner-core", "docs/development"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-self-declared-generator",
+            json!({"gates": [{"criterion": "generate", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(adapter.outcome().unwrap()["status"], "passed", "{result}");
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!([
+                "crates/runner-core/src/job.rs",
+                "docs/development/commands.md"
+            ]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "core", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a self-declared generator edit moved the intent branch"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn retries_a_failing_e2e_gate_once_and_records_both_attempts_without_changing_timeout_files()
+     {
+        let timeout_body = "timeout: 120000\n";
+        for (label, script, report_status, expect_status, expect_job_status) in [
+            (
+                "passes on retry",
+                r#"count_file="$COUNT_FILE"
+count=0
+[ -f "$count_file" ] && count=$(cat "$count_file")
+count=$((count + 1))
+printf '%s' "$count" > "$count_file"
+if [ "$count" -eq 1 ]; then
+  echo first-attempt-failed >&2
+  exit 1
+fi
+echo second-attempt-passed
+exit 0"#,
+                "pass",
+                "passed",
+                "succeeded",
+            ),
+            (
+                "fails both attempts",
+                r#"count_file="$COUNT_FILE"
+count=0
+[ -f "$count_file" ] && count=$(cat "$count_file")
+count=$((count + 1))
+printf '%s' "$count" > "$count_file"
+echo attempt-failed >&2
+exit 1"#,
+                "fail",
+                "failed",
+                "failed",
+            ),
+        ] {
+            let scripts = tempfile::tempdir().unwrap();
+            let count_file = scripts.path().join("count");
+            let script = script.replace("$COUNT_FILE", &count_file.display().to_string());
+            let pnpm = write_fake_pnpm(scripts.path(), &script);
+            let tool = Arc::new(ToolAdapter::new(&pnpm, "e2e", &["-w", "e2e"], 37));
+            let adapter: Arc<dyn AgentAdapter> = tool.clone();
+            let (dir, jobs) = manager_with(adapter, 2).await;
+            tool.attach(&jobs);
+            let root = dir.path().canonicalize().unwrap();
+            std::fs::create_dir_all(root.join("apps/web")).unwrap();
+            std::fs::write(root.join("apps/web/playwright.config.ts"), timeout_body).unwrap();
+            crate::git::tests_support::run(&root, &["add", "apps/web/playwright.config.ts"]);
+            crate::git::tests_support::run(&root, &["commit", "-q", "-m", "timeout file"]);
+            let _remote = add_origin(&root);
+            let integration = ensure_integration(&root, false);
+            let offer = intent_verify_offer(&format!("job-e2e-{}", label.len()), "tool", json!({}));
+            let accepted = jobs.accept(&offer).unwrap();
+            submit_report(
+                &jobs,
+                &offer.job_id,
+                json!({"gates": [{"criterion": "e2e", "status": report_status, "durationMs": 1}], "claims": [], "dodRows": []}),
+            );
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], expect_job_status, "{label}: {result}");
+            let outcome = tool.outcome().expect("the adapter ran the e2e gate");
+            assert_eq!(outcome["status"], expect_status, "{label}: {outcome}");
+            let attempts = outcome["attempts"].as_array().expect("attempt list");
+            assert_eq!(attempts.len(), 2, "{label}: {outcome}");
+            assert_eq!(outcome["timeoutSeconds"], 37, "{label}: {outcome}");
+            let report_gates = result["result"]["report"]["gates"]
+                .as_array()
+                .expect("report gates");
+            assert_eq!(report_gates.len(), 1, "{label}: {result}");
+            assert_eq!(
+                report_gates[0]["status"], report_status,
+                "{label}: {result}"
+            );
+            assert_eq!(report_gates[0]["timeoutSeconds"], 37, "{label}: {result}");
+            let recorded = report_gates[0]["attempts"]
+                .as_array()
+                .expect("report attempts");
+            assert_eq!(recorded.len(), 2, "{label}: {result}");
+            assert_eq!(recorded[0]["status"], "failed", "{label}: {result}");
+            assert_eq!(recorded[0]["timeoutSeconds"], 37, "{label}: {result}");
+            assert_eq!(recorded[1]["timeoutSeconds"], 37, "{label}: {result}");
+            assert_eq!(
+                recorded[1]["status"],
+                if expect_status == "passed" {
+                    "passed"
+                } else {
+                    "failed"
+                },
+                "{label}: {result}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(count_file).unwrap(),
+                "2",
+                "{label}: the e2e gate ran more than twice"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("apps/web/playwright.config.ts")).unwrap(),
+                timeout_body,
+                "{label}: the timeout file changed"
+            );
+            assert_eq!(
+                git_output(
+                    &root,
+                    &[
+                        "show",
+                        &format!("{integration}:apps/web/playwright.config.ts")
+                    ]
+                ),
+                timeout_body,
+                "{label}: the timeout file changed on the intent branch"
+            );
+        }
+
+        // An e2e package gate also retries once and records both attempts without changing its
+        // timeout settings.
+        let scripts = tempfile::tempdir().unwrap();
+        let count = scripts.path().join("package-count");
+        let script = scripts.path().join("package.sh");
+        std::fs::write(
+            &script,
+            r#"count=0
+if [ -f "$1" ]; then count=$(cat "$1"); fi
+count=$((count + 1))
+printf '%s' "$count" > "$1"
+if [ "$count" -eq 1 ]; then
+  echo package-failed >&2
+  exit 1
+fi
+echo package-passed
+exit 0
+"#,
+        )
+        .unwrap();
+        let pnpm = write_fake_pnpm(scripts.path(), "exit 0");
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        let gates = json!([{
+            "criterion": "e2e",
+            "args": ["-w", "e2e"],
+            "packages": [{
+                "name": "web-e2e",
+                "command": [
+                    "sh",
+                    script.display().to_string(),
+                    count.display().to_string(),
+                ],
+            }],
+        }]);
+        let (result, outcomes) = run_verify_gate_job(&root, &pnpm, &gates, "job-e2e-package").await;
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let outcome = &outcomes[0];
+        assert_eq!(outcome["status"], "passed", "{outcome}");
+        let attempts = outcome["attempts"]
+            .as_array()
+            .expect("package attempt list");
+        assert_eq!(attempts.len(), 2, "{outcome}");
+        assert_eq!(attempts[0]["status"], "failed", "{outcome}");
+        assert_eq!(attempts[1]["status"], "passed", "{outcome}");
+        assert_eq!(outcome["timeoutSeconds"], 30, "{outcome}");
+        assert_eq!(
+            std::fs::read_to_string(&count).unwrap(),
+            "2",
+            "the e2e package gate ran more than twice"
+        );
+        let report_gates = result["result"]["report"]["gates"]
+            .as_array()
+            .expect("report gates");
+        assert_eq!(
+            report_gates[0]["attempts"]
+                .as_array()
+                .expect("report attempts")
+                .len(),
+            2,
+            "{result}"
+        );
+        assert_eq!(report_gates[0]["timeoutSeconds"], 30, "{result}");
+    }
+
+    #[cfg(unix)]
+    fn workspace_repo(names: &[&str]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("README.md"), "base\n").unwrap();
+        std::fs::write(root.join("pnpm-workspace.yaml"), "packages:\n  - apps/*\n").unwrap();
+        for name in names {
+            let package_dir = root.join("apps").join(name);
+            std::fs::create_dir_all(&package_dir).unwrap();
+            std::fs::write(
+                package_dir.join("package.json"),
+                json!({
+                    "name": name,
+                    "version": "0.1.0",
+                    "private": true,
+                    "scripts": {"test": "sh test.sh"},
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        crate::git::tests_support::run(&root, &["add", "."]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "workspace fixture"]);
+        (dir, root)
+    }
+
+    #[cfg(unix)]
+    fn make_fifo(path: &Path) {
+        let status = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo starts");
+        assert!(status.success(), "mkfifo failed for {}", path.display());
+    }
+
+    #[cfg(unix)]
+    fn barrier_fifos(root: &Path, tag: &str, names: &[&str]) -> (PathBuf, PathBuf) {
+        let ready = root.join(format!("ready-{tag}"));
+        let release = root.join(format!("release-{tag}"));
+        std::fs::create_dir_all(&ready).unwrap();
+        std::fs::create_dir_all(&release).unwrap();
+        for name in names {
+            make_fifo(&ready.join(format!("{name}.fifo")));
+            make_fifo(&release.join(format!("{name}.fifo")));
+        }
+        (ready, release)
+    }
+
+    #[cfg(unix)]
+    fn write_barrier_scripts(root: &Path) -> (PathBuf, PathBuf) {
+        let package_script = root.join("package.sh");
+        std::fs::write(
+            &package_script,
+            r#"#!/bin/sh
+name="$1"
+state="$PACKAGE_STATE"
+log="$PACKAGE_LOG"
+ready="$BARRIER_READY/$name.fifo"
+release="$BARRIER_RELEASE/$name.fifo"
+mkdir -p "$state"
+if [ ! -d "$INTENTRA_PACKAGE_DATA_DIR" ]; then
+  echo "missing isolated data directory" >&2
+  exit 20
+fi
+if [ -n "${DATABASE_URL+x}" ] || [ -n "${TEST_DATABASE_URL+x}" ] || [ -n "${PGDATA+x}" ] || [ -n "${TEST_DATABASE_NAME+x}" ] || [ -n "${TEST_DATABASE_DIR+x}" ]; then
+  echo "unexpected database environment" >&2
+  exit 25
+fi
+printf '%s|%s|%s|%s\n' "$name" "$PORT" "$TEST_PORT" "$INTENTRA_PACKAGE_DATA_DIR" >> "$log"
+printf 'port=%s\ntest_port=%s\ndata_dir=%s\n' "$PORT" "$TEST_PORT" "$INTENTRA_PACKAGE_DATA_DIR" > "$state/$name.tmp"
+mv "$state/$name.tmp" "$state/$name.running"
+printf '%s\n' "$name" > "$ready"
+IFS= read -r _line < "$release" || exit 24
+for other in "$state"/*.running; do
+  [ "$other" = "$state/$name.running" ] && continue
+  [ -e "$other" ] || continue
+  other_port=$(sed -n 's/^port=//p' "$other")
+  other_test_port=$(sed -n 's/^test_port=//p' "$other")
+  other_dir=$(sed -n 's/^data_dir=//p' "$other")
+  if [ "$PORT" = "$other_port" ] || [ "$PORT" = "$other_test_port" ] || [ "$TEST_PORT" = "$other_port" ] || [ "$TEST_PORT" = "$other_test_port" ]; then
+    echo "shared port $PORT" >&2
+    exit 21
+  fi
+  if [ "$INTENTRA_PACKAGE_DATA_DIR" = "$other_dir" ]; then
+    echo "shared data directory $INTENTRA_PACKAGE_DATA_DIR" >&2
+    exit 23
+  fi
+done
+if [ -n "${FAIL_PACKAGE:-}" ] && [ "$name" = "$FAIL_PACKAGE" ]; then
+  echo "failing package" >&2
+  exit 7
+fi
+echo "passed $name"
+exit 0"#,
+        )
+        .unwrap();
+        let coordinator = root.join("coordinator.sh");
+        std::fs::write(
+            &coordinator,
+            r#"#!/bin/sh
+count="$1"
+shift
+i=0
+while [ "$i" -lt "$count" ]; do
+  fifo="$1"
+  shift
+  IFS= read -r _line < "$fifo" || exit 31
+  i=$((i + 1))
+done
+for fifo in "$@"; do
+  printf 'go\n' > "$fifo" || exit 32
+done"#,
+        )
+        .unwrap();
+        (package_script, coordinator)
+    }
+
+    #[cfg(unix)]
+    fn write_barrier_pnpm(root: &Path, package_script: &Path) -> PathBuf {
+        let body = format!(
+            r#"if [ "$1" != "--filter" ] || [ "$3" != "test" ]; then
+  echo "the top-level test command must not run: $*" >&2
+  exit 99
+fi
+pkg="$2"
+name="${{pkg##*/}}"
+exec sh "{}" "$name""#,
+            package_script.display()
+        );
+        write_fake_pnpm(root, &body)
+    }
+
+    #[cfg(unix)]
+    async fn spawn_coordinator(
+        script: &Path,
+        names: &[&str],
+        ready: &Path,
+        release: &Path,
+    ) -> tokio::process::Child {
+        let mut command = tokio::process::Command::new("sh");
+        command.arg(script).arg(names.len().to_string());
+        for name in names {
+            command.arg(ready.join(format!("{name}.fifo")));
+        }
+        for name in names {
+            command.arg(release.join(format!("{name}.fifo")));
+        }
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        command.spawn().expect("barrier coordinator starts")
+    }
+
+    #[cfg(unix)]
+    async fn wait_coordinator(coordinator: &mut tokio::process::Child) {
+        let status = tokio::time::timeout(std::time::Duration::from_secs(5), coordinator.wait())
+            .await
+            .expect("the barrier coordinator did not exit; a package failed before signalling")
+            .expect("barrier coordinator wait");
+        assert!(status.success(), "the barrier coordinator failed: {status}");
+    }
+
+    #[cfg(unix)]
+    fn barrier_env(
+        state: &Path,
+        log: &Path,
+        ready: &Path,
+        release: &Path,
+        fail: Option<&str>,
+    ) -> Value {
+        let mut env = serde_json::Map::new();
+        env.insert(
+            "PACKAGE_STATE".to_string(),
+            json!(state.display().to_string()),
+        );
+        env.insert("PACKAGE_LOG".to_string(), json!(log.display().to_string()));
+        env.insert(
+            "BARRIER_READY".to_string(),
+            json!(ready.display().to_string()),
+        );
+        env.insert(
+            "BARRIER_RELEASE".to_string(),
+            json!(release.display().to_string()),
+        );
+        if let Some(fail) = fail {
+            env.insert("FAIL_PACKAGE".to_string(), json!(fail));
+        }
+        Value::Object(env)
+    }
+
+    #[cfg(unix)]
+    fn read_package_log(log: &Path) -> Vec<(String, String, String, String)> {
+        let body = std::fs::read_to_string(log).unwrap_or_default();
+        let mut rows: Vec<_> = body
+            .lines()
+            .map(|line| {
+                let fields: Vec<&str> = line.split('|').collect();
+                assert_eq!(fields.len(), 4, "{line}");
+                (
+                    fields[0].to_string(),
+                    fields[1].to_string(),
+                    fields[2].to_string(),
+                    fields[3].to_string(),
+                )
+            })
+            .collect();
+        rows.sort();
+        rows
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn runs_independent_test_packages_in_parallel_with_overlapping_times_and_isolated_ports_and_databases()
+     {
+        // The intent verify gate carries only the workspace test command; the runner derives the
+        // package units from pnpm-workspace.yaml. The fake packages synchronise on file barriers:
+        // every package announces readiness and blocks until all packages have done the same, so
+        // they are provably alive together without relying on sleeps or scheduler timing.
+        let names = ["alpha", "beta", "gamma"];
+        let (_dir, root) = workspace_repo(&names);
+        let scripts = tempfile::tempdir().unwrap();
+        let (package_script, coordinator_script) = write_barrier_scripts(scripts.path());
+        let pnpm = write_barrier_pnpm(scripts.path(), &package_script);
+
+        let (ready, release) = barrier_fifos(scripts.path(), "pass", &names);
+        let state = scripts.path().join("state-pass");
+        std::fs::create_dir_all(&state).unwrap();
+        let log = scripts.path().join("packages-pass.log");
+        let mut coordinator =
+            spawn_coordinator(&coordinator_script, &names, &ready, &release).await;
+        let passing_gates = json!([{
+            "criterion": "tests",
+            "args": ["-w", "test"],
+            "env": barrier_env(&state, &log, &ready, &release, None),
+        }]);
+        let (first, outcomes) = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            run_verify_gate_job(&root, &pnpm, &passing_gates, "job-packages-parallel"),
+        )
+        .await
+        .expect("independent test packages deadlocked at the barrier");
+        wait_coordinator(&mut coordinator).await;
+        assert_eq!(first["status"], "succeeded", "{first}");
+        assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+        let outcome = &outcomes[0];
+        assert_eq!(outcome["status"], "passed", "{outcome}");
+        assert_eq!(outcome["exitCode"], 0, "{outcome}");
+        let package_names: Vec<&str> = outcome["packages"]
+            .as_array()
+            .expect("package outcomes")
+            .iter()
+            .map(|package| package["name"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(package_names, names, "{outcome}");
+
+        let report_gates = first["result"]["report"]["gates"]
+            .as_array()
+            .expect("report gates");
+        let report_packages = report_gates[0]["packages"]
+            .as_array()
+            .expect("report package outcomes");
+        assert_eq!(report_packages.len(), 3, "{first}");
+        let mut overlapping_pairs = 0;
+        let mut all_ports = HashSet::new();
+        let mut all_databases = HashSet::new();
+        let mut all_dirs = HashSet::new();
+        let mut intervals = Vec::new();
+        for package in report_packages {
+            let started = package["startedAt"]
+                .as_str()
+                .and_then(util::parse_iso)
+                .expect("package start time");
+            let finished = package["finishedAt"]
+                .as_str()
+                .and_then(util::parse_iso)
+                .expect("package finish time");
+            assert!(started < finished, "{package}");
+            intervals.push((started, finished));
+            let port = package["port"].as_u64().expect("package port");
+            assert!(port > 0, "{package}");
+            assert!(
+                all_ports.insert(port),
+                "two packages shared port {port}: {report_packages:?}"
+            );
+            let database = package["database"].as_str().expect("package database");
+            assert!(
+                all_databases.insert(database.to_string()),
+                "two packages shared database {database}: {report_packages:?}"
+            );
+            let data_dir = package["dataDir"].as_str().expect("package data dir");
+            assert!(
+                all_dirs.insert(data_dir.to_string()),
+                "two packages shared data dir {data_dir}: {report_packages:?}"
+            );
+            assert!(
+                !std::path::Path::new(data_dir).exists(),
+                "the isolated data directory was not cleaned up: {data_dir}"
+            );
+        }
+        for left in 0..intervals.len() {
+            for right in (left + 1)..intervals.len() {
+                let (left_start, left_end) = intervals[left];
+                let (right_start, right_end) = intervals[right];
+                if left_start < right_end && right_start < left_end {
+                    overlapping_pairs += 1;
+                    assert_ne!(
+                        report_packages[left]["port"], report_packages[right]["port"],
+                        "overlapping packages shared a port: {report_packages:?}"
+                    );
+                    assert_ne!(
+                        report_packages[left]["database"], report_packages[right]["database"],
+                        "overlapping packages shared a database: {report_packages:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            overlapping_pairs, 3,
+            "the barrier should make all independent packages overlap: {report_packages:?}"
+        );
+
+        let rows = read_package_log(&log);
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        let mut logged_ports = HashSet::new();
+        let mut logged_dirs = HashSet::new();
+        for (_, port, test_port, data_dir) in &rows {
+            assert_eq!(port, test_port);
+            assert!(logged_ports.insert(port.clone()), "{rows:?}");
+            assert!(logged_dirs.insert(data_dir.clone()), "{rows:?}");
+        }
+
+        // A failing package makes the combined gate fail with the same status and exit code as
+        // running that package alone, through the production derived-package path in both cases.
+        let (fail_ready, fail_release) = barrier_fifos(scripts.path(), "fail", &names);
+        let fail_state = scripts.path().join("state-fail");
+        std::fs::create_dir_all(&fail_state).unwrap();
+        let fail_log = scripts.path().join("packages-fail.log");
+        let mut fail_coordinator =
+            spawn_coordinator(&coordinator_script, &names, &fail_ready, &fail_release).await;
+        let failing_gates = json!([{
+            "criterion": "tests",
+            "args": ["-w", "test"],
+            "env": barrier_env(&fail_state, &fail_log, &fail_ready, &fail_release, Some("beta")),
+        }]);
+        let (second, outcomes) = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            run_verify_gate_job(&root, &pnpm, &failing_gates, "job-packages-failing"),
+        )
+        .await
+        .expect("failing independent test packages deadlocked at the barrier");
+        wait_coordinator(&mut fail_coordinator).await;
+        assert_eq!(second["status"], "succeeded", "{second}");
+        let combined = &outcomes[0];
+        assert_eq!(combined["status"], "failed", "{combined}");
+        assert_eq!(combined["exitCode"], 7, "{combined}");
+        let combined_packages = combined["packages"].as_array().expect("package outcomes");
+        let statuses: Vec<&str> = combined_packages
+            .iter()
+            .map(|package| package["status"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(statuses, vec!["passed", "failed", "passed"], "{combined}");
+        let combined_names: Vec<&str> = combined_packages
+            .iter()
+            .map(|package| package["name"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(combined_names, names, "{combined}");
+
+        let (_single_dir, single_root) = workspace_repo(&["beta"]);
+        let (single_ready, single_release) = barrier_fifos(scripts.path(), "single", &["beta"]);
+        let single_state = scripts.path().join("state-single");
+        std::fs::create_dir_all(&single_state).unwrap();
+        let single_log = scripts.path().join("packages-single.log");
+        let mut single_coordinator = spawn_coordinator(
+            &coordinator_script,
+            &["beta"],
+            &single_ready,
+            &single_release,
+        )
+        .await;
+        let single_gates = json!([{
+            "criterion": "tests",
+            "args": ["-w", "test"],
+            "env": barrier_env(
+                &single_state,
+                &single_log,
+                &single_ready,
+                &single_release,
+                Some("beta"),
+            ),
+        }]);
+        let (_third, outcomes) = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            run_verify_gate_job(&single_root, &pnpm, &single_gates, "job-packages-single"),
+        )
+        .await
+        .expect("the single package run deadlocked at the barrier");
+        wait_coordinator(&mut single_coordinator).await;
+        let sequential = &outcomes[0];
+        assert_eq!(sequential["status"], combined["status"], "{sequential}");
+        assert_eq!(sequential["exitCode"], combined["exitCode"], "{sequential}");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn derived_test_packages_preserve_workspace_prerequisites_and_environment_semantics() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("pnpm-workspace.yaml"),
+            "packages:\n  - apps/*\n  - packages/*\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("package.json"),
+            json!({
+                "name": "workspace-root",
+                "private": true,
+                "scripts": {
+                    "test": "pnpm --filter @intentra/contracts build && pnpm -r --if-present test"
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        for (relative, name) in [
+            ("packages/contracts", "@intentra/contracts"),
+            ("apps/api", "@intentra/api"),
+            ("apps/web", "@intentra/web"),
+        ] {
+            let package_dir = root.join(relative);
+            std::fs::create_dir_all(&package_dir).unwrap();
+            std::fs::write(
+                package_dir.join("package.json"),
+                json!({
+                    "name": name,
+                    "version": "0.1.0",
+                    "private": true,
+                    "scripts": {"test": "sh test.sh"}
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        crate::git::tests_support::run(&root, &["add", "."]);
+        crate::git::tests_support::run(
+            &root,
+            &["commit", "-q", "-m", "workspace prerequisite fixture"],
+        );
+
+        let scripts = tempfile::tempdir().unwrap();
+        let marker = scripts.path().join("prerequisite.marker");
+        let log = scripts.path().join("events.log");
+        let body = r#"
+log="$PACKAGE_EVENT_LOG"
+if [ "$1" = "-w" ] && [ "$2" = "test" ]; then
+  "$0" --filter @intentra/contracts build || exit $?
+  "$0" --filter @intentra/contracts test || exit $?
+  "$0" --filter @intentra/api test || exit $?
+  "$0" --filter @intentra/web test || exit $?
+  exit 0
+fi
+if [ "$1" != "--filter" ]; then
+  echo "unexpected pnpm arguments: $*" >&2
+  exit 99
+fi
+package="$2"
+action="$3"
+if [ "$action" = "build" ]; then
+  printf 'build|%s\n' "$package" >> "$log"
+  printf 'built\n' > "$PREREQ_MARKER"
+  exit 0
+fi
+if [ "$action" != "test" ]; then
+  echo "unexpected action $action" >&2
+  exit 98
+fi
+if [ ! -f "$PREREQ_MARKER" ]; then
+  echo "missing prerequisite build for $package" >&2
+  exit 43
+fi
+if [ "${EXPECT_DB_SET:-0}" = "0" ]; then
+  if [ -n "${TEST_DATABASE_URL+x}" ] || [ -n "${DATABASE_URL+x}" ]; then
+    echo "unexpected database environment for $package" >&2
+    exit 41
+  fi
+else
+  if [ "${TEST_DATABASE_URL-}" != "${EXPECTED_DB_VALUE-}" ]; then
+    echo "missing or changed database environment for $package" >&2
+    exit 42
+  fi
+fi
+printf 'test|%s\n' "$package" >> "$log"
+echo "passed $package"
+exit 0
+"#;
+        let pnpm = write_fake_pnpm(scripts.path(), body);
+
+        for (job_id, explicit_database) in [
+            ("job-prerequisite-absent-db", None),
+            (
+                "job-prerequisite-explicit-db",
+                Some("postgres://explicit:5432/explicit_test"),
+            ),
+        ] {
+            let mut env = serde_json::Map::new();
+            env.insert("PREREQ_MARKER".into(), json!(marker.display().to_string()));
+            env.insert("PACKAGE_EVENT_LOG".into(), json!(log.display().to_string()));
+            if let Some(database) = explicit_database {
+                env.insert("EXPECT_DB_SET".into(), json!("1"));
+                env.insert("EXPECTED_DB_VALUE".into(), json!(database));
+                env.insert("TEST_DATABASE_URL".into(), json!(database));
+            } else {
+                env.insert("EXPECT_DB_SET".into(), json!("0"));
+            }
+            let env_value = Value::Object(env);
+            for path in [&marker, &log] {
+                let _ = std::fs::remove_file(path);
+            }
+            let gates = json!([{
+                "criterion": "tests",
+                "args": ["-w", "test"],
+                "env": env_value,
+            }]);
+            let (result, outcomes) = run_verify_gate_job(&root, &pnpm, &gates, job_id).await;
+            assert_eq!(result["status"], "succeeded", "{job_id}: {result}");
+            let derived = &outcomes[0];
+            assert_eq!(derived["status"], "passed", "{job_id}: {derived}");
+            let packages = derived["packages"].as_array().expect("package outcomes");
+            let names: Vec<&str> = packages
+                .iter()
+                .map(|package| package["name"].as_str().unwrap_or_default())
+                .collect();
+            assert_eq!(
+                names,
+                vec!["@intentra/api", "@intentra/web", "@intentra/contracts"],
+                "{job_id}: {derived}"
+            );
+            assert!(marker.is_file(), "{job_id}: prerequisite build did not run");
+            let events = std::fs::read_to_string(&log).unwrap_or_default();
+            assert!(
+                events.lines().next() == Some("build|@intentra/contracts"),
+                "{job_id}: prerequisite build was not first: {events}"
+            );
+
+            for path in [&marker, &log] {
+                let _ = std::fs::remove_file(path);
+            }
+            let spec_env: BTreeMap<String, String> = env_value
+                .as_object()
+                .expect("env object")
+                .iter()
+                .filter_map(|(key, value)| {
+                    value.as_str().map(|value| (key.clone(), value.to_string()))
+                })
+                .collect();
+            let sequential = crate::verify::run_gate(
+                &root,
+                &crate::verify::GateSpec {
+                    criterion: "tests".to_string(),
+                    command: vec![
+                        pnpm.display().to_string(),
+                        "-w".to_string(),
+                        "test".to_string(),
+                    ],
+                    cwd: None,
+                    timeout_seconds: 30,
+                    input_paths: Vec::new(),
+                    env: spec_env,
+                    packages: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                sequential.status, derived["status"],
+                "{job_id}: {sequential:?}"
+            );
+            assert_eq!(
+                sequential.exit_code,
+                derived["exitCode"].as_i64().map(|code| code as i32),
+                "{job_id}: {sequential:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn package_pipe_drain_is_bounded_when_a_grandchild_holds_stdout_and_stderr() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        let spec = crate::verify::GateSpec {
+            criterion: "package-pipe-timeout".to_string(),
+            command: vec!["true".to_string()],
+            cwd: None,
+            timeout_seconds: 1,
+            input_paths: Vec::new(),
+            env: BTreeMap::new(),
+            packages: vec![
+                crate::packages::TestPackage {
+                    name: "grandchild-after-exit".to_string(),
+                    command: vec![
+                        "sh".to_string(),
+                        "-c".to_string(),
+                        "(sleep 30) & exit 0".to_string(),
+                    ],
+                    cwd: None,
+                    env: BTreeMap::new(),
+                },
+                crate::packages::TestPackage {
+                    name: "grandchild-on-timeout".to_string(),
+                    command: vec![
+                        "sh".to_string(),
+                        "-c".to_string(),
+                        "(sleep 30) & sleep 30".to_string(),
+                    ],
+                    cwd: None,
+                    env: BTreeMap::new(),
+                },
+            ],
+        };
+        let started = std::time::Instant::now();
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(8),
+            crate::verify::run_gate(&root, &spec),
+        )
+        .await
+        .expect("a grandchild holding the pipes hung the package gate")
+        .unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(8),
+            "the package gate did not return promptly"
+        );
+        assert_eq!(outcome.packages.len(), 2, "{outcome:?}");
+        assert_eq!(outcome.packages[0].status, "passed", "{outcome:?}");
+        assert_eq!(outcome.packages[1].status, "timeout", "{outcome:?}");
+        assert!(
+            outcome.packages[0].duration_ms < 4000,
+            "the direct child exit waited for the grandchild pipe holder: {outcome:?}"
+        );
+        assert!(
+            outcome.packages[1].duration_ms < 4000,
+            "the timed out package waited for the grandchild pipe holder: {outcome:?}"
+        );
+        for package in &outcome.packages {
+            assert!(
+                !std::path::Path::new(&package.data_dir).exists(),
+                "the isolated package directory was not cleaned up: {}",
+                package.data_dir
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn concurrent_intent_verify_gate_runs_do_not_share_ports_or_databases() {
+        let (_dir_a, root_a) = workspace_repo(&["alpha-one", "alpha-two"]);
+        let (_dir_b, root_b) = workspace_repo(&["beta-one", "beta-two"]);
+        let scripts = tempfile::tempdir().unwrap();
+        let (package_script, coordinator_script) = write_barrier_scripts(scripts.path());
+        let pnpm = write_barrier_pnpm(scripts.path(), &package_script);
+        let names = ["alpha-one", "alpha-two", "beta-one", "beta-two"];
+        let (ready, release) = barrier_fifos(scripts.path(), "concurrent", &names);
+        let state = scripts.path().join("state-concurrent");
+        std::fs::create_dir_all(&state).unwrap();
+        let log = scripts.path().join("packages-concurrent.log");
+        let mut coordinator =
+            spawn_coordinator(&coordinator_script, &names, &ready, &release).await;
+        let registry = Registry::new();
+        let tools = |job_id: &str, root: &Path| JobTools {
+            job_id: job_id.to_string(),
+            worktree: root.to_path_buf(),
+            repo_root: root.to_path_buf(),
+            evidence_dir: root.join(".intentra/evidence").join(job_id),
+            role: None,
+            skills: Vec::new(),
+            intent_verify: true,
+        };
+        let args = json!({
+            "criterion": "tests",
+            "command": [pnpm.display().to_string(), "-w", "test"],
+            "timeoutSeconds": 30,
+            "env": barrier_env(&state, &log, &ready, &release, None),
+        });
+        let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            let first_tools = tools("job-a", &root_a);
+            let second_tools = tools("job-b", &root_b);
+            tokio::join!(
+                crate::daemon::call_tool(&registry, &first_tools, "gate_run", &args),
+                crate::daemon::call_tool(&registry, &second_tools, "gate_run", &args)
+            )
+        })
+        .await
+        .expect("concurrent gate runs deadlocked at the barrier");
+        wait_coordinator(&mut coordinator).await;
+        let first = first.expect("first gate run");
+        let second = second.expect("second gate run");
+        assert_eq!(first["status"], "passed", "{first}");
+        assert_eq!(second["status"], "passed", "{second}");
+        let mut ports = HashSet::new();
+        let mut databases = HashSet::new();
+        let mut dirs = HashSet::new();
+        for outcome in [&first, &second] {
+            let packages = outcome["packages"].as_array().expect("package outcomes");
+            assert_eq!(packages.len(), 2, "{outcome}");
+            for package in packages {
+                assert!(
+                    ports.insert(package["port"].as_u64().expect("package port")),
+                    "concurrent runs shared a port: {first} / {second}"
+                );
+                assert!(
+                    databases.insert(
+                        package["database"]
+                            .as_str()
+                            .expect("package database")
+                            .to_string()
+                    ),
+                    "concurrent runs shared a database: {first} / {second}"
+                );
+                assert!(
+                    dirs.insert(
+                        package["dataDir"]
+                            .as_str()
+                            .expect("package data dir")
+                            .to_string()
+                    ),
+                    "concurrent runs shared a data directory: {first} / {second}"
+                );
+            }
+        }
+        assert_eq!(ports.len(), 4, "{first} / {second}");
+        let rows = read_package_log(&log);
+        assert_eq!(rows.len(), 4, "{rows:?}");
+        let logged_ports: HashSet<&str> = rows.iter().map(|row| row.1.as_str()).collect();
+        let logged_dirs: HashSet<&str> = rows.iter().map(|row| row.3.as_str()).collect();
+        assert_eq!(logged_ports.len(), 4, "{rows:?}");
+        assert_eq!(logged_dirs.len(), 4, "{rows:?}");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn reuses_cached_gates_and_reruns_failed_affected_or_environment_changed_gates() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("src/app.txt"), "initial\n").unwrap();
+        std::fs::write(root.join("docs/readme.md"), "docs\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", "src", "docs"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "fixture tree"]);
+
+        let markers = tempfile::tempdir().unwrap();
+        let log = markers.path().join("executions.log");
+        let scripts = tempfile::tempdir().unwrap();
+        let script = format!(
+            r#"marker_dir='{markers}'
+marker="$marker_dir/$1.marker"
+printf '%s|%s|%s\n' "$1" "$(pwd -P)" "${{GATE_FLAG:-}}" >> '{log}'
+printf '%s|%s\n' "$(pwd -P)" "${{GATE_FLAG:-}}" >> "$marker"
+if [ "$1" = "failed" ]; then
+  echo failing >&2
+  exit 9
+fi
+echo "passed $*"
+exit 0"#,
+            markers = markers.path().display(),
+            log = log.display(),
+        );
+        let pnpm = write_fake_pnpm(scripts.path(), &script);
+
+        let full_gates = json!([
+            {"criterion": "affected", "args": ["affected"], "inputPaths": ["src"]},
+            {"criterion": "unaffected", "args": ["unaffected"], "inputPaths": ["docs"]},
+            {"criterion": "whole", "args": ["whole"]},
+            {"criterion": "failed", "args": ["failed"], "inputPaths": ["src"]},
+            {
+                "criterion": "env",
+                "args": ["env-gate"],
+                "inputPaths": ["docs"],
+                "env": {"GATE_FLAG": "one"}
+            }
+        ]);
+
+        // First verify job runs every gate once: passing gates are cached, the failed gate is not.
+        let (first, outcomes) = run_verify_gate_job(&root, &pnpm, &full_gates, "job-gate-1").await;
+        assert_eq!(first["status"], "succeeded", "{first}");
+        assert_eq!(outcomes.len(), 5, "{outcomes:?}");
+        assert_eq!(outcomes[0]["status"], "passed", "{outcomes:?}");
+        assert_eq!(outcomes[1]["status"], "passed", "{outcomes:?}");
+        assert_eq!(outcomes[2]["status"], "passed", "{outcomes:?}");
+        assert_eq!(outcomes[3]["status"], "failed", "{outcomes:?}");
+        assert_eq!(outcomes[3]["exitCode"], 9, "{outcomes:?}");
+        assert_eq!(outcomes[4]["status"], "passed", "{outcomes:?}");
+        for gate in ["affected", "unaffected", "whole", "failed", "env-gate"] {
+            assert_eq!(marker_runs(markers.path(), gate), 1, "{gate}");
+        }
+
+        // A repeated verify job reuses every passing gate without running its command, while the
+        // failed gate always reruns.
+        let (second, outcomes) = run_verify_gate_job(&root, &pnpm, &full_gates, "job-gate-2").await;
+        assert_eq!(second["status"], "succeeded", "{second}");
+        assert_eq!(outcomes[3]["status"], "failed", "{outcomes:?}");
+        for gate in ["affected", "unaffected", "whole", "failed", "env-gate"] {
+            let expected = if gate == "failed" { 2 } else { 1 };
+            assert_eq!(marker_runs(markers.path(), gate), expected, "{gate}");
+        }
+
+        let cache_dir = root
+            .join(crate::git::INTENTRA_DIR)
+            .join(crate::cache::GATE_CACHE_DIR);
+        assert!(cache_dir.is_dir(), "the gate cache was not created");
+        assert!(
+            !cache_dir.starts_with(root.join(crate::git::INTENTRA_DIR).join("worktrees")),
+            "the gate cache must live outside every worktree"
+        );
+        assert_eq!(
+            std::fs::read_dir(&cache_dir).unwrap().count(),
+            4,
+            "only passed gate results are cached"
+        );
+        assert!(
+            !git_output(&root, &["status", "--porcelain"]).contains("gate-cache"),
+            "the gate cache entered git status"
+        );
+        let committed = tree_files(&root, "intentra/intent-1-task");
+        assert!(!committed.contains("gate-cache"), "{committed}");
+        assert!(!committed.contains(".intentra"), "{committed}");
+
+        // A tree change reruns affected gates and gates without declared input paths, but reuses
+        // gates whose declared input paths did not change.
+        let build = manager_on(
+            &root,
+            Arc::new(
+                WritingAdapter::new(&[("src/change.txt", "changed\n")])
+                    .with_summary(Some("change src tree")),
+            ),
+        )
+        .await;
+        let build_offer = offer(
+            "job-gate-build",
+            "writer",
+            json!({"projectKey": "p"}),
+            &lease(),
+        );
+        let accepted = build.accept(&build_offer).unwrap();
+        let messages = run_accepted(&build, build_offer, accepted).await;
+        let build_result = job_result(&messages);
+        assert_eq!(build_result["status"], "succeeded", "{build_result}");
+
+        let (third, outcomes) = run_verify_gate_job(&root, &pnpm, &full_gates, "job-gate-3").await;
+        assert_eq!(third["status"], "succeeded", "{third}");
+        assert_eq!(outcomes[3]["status"], "failed", "{outcomes:?}");
+        assert_eq!(marker_runs(markers.path(), "affected"), 2);
+        assert_eq!(marker_runs(markers.path(), "unaffected"), 1);
+        assert_eq!(marker_runs(markers.path(), "whole"), 2);
+        assert_eq!(marker_runs(markers.path(), "failed"), 3);
+        assert_eq!(marker_runs(markers.path(), "env-gate"), 1);
+
+        // A fresh runner manager reuses persisted cache entries, while a command, working
+        // directory or passed-environment change invalidates that gate.
+        let changed_gates = json!([
+            {"criterion": "affected", "args": ["affected-v2"], "inputPaths": ["src"]},
+            {
+                "criterion": "unaffected",
+                "args": ["unaffected"],
+                "inputPaths": ["docs"],
+                "cwd": "docs"
+            },
+            {
+                "criterion": "env",
+                "args": ["env-gate"],
+                "inputPaths": ["docs"],
+                "env": {"GATE_FLAG": "two"}
+            },
+            {"criterion": "unaffected-cached", "args": ["unaffected"], "inputPaths": ["docs"]}
+        ]);
+        let (fourth, outcomes) =
+            run_verify_gate_job(&root, &pnpm, &changed_gates, "job-gate-4").await;
+        assert_eq!(fourth["status"], "succeeded", "{fourth}");
+        assert_eq!(outcomes[0]["criterion"], "affected", "{outcomes:?}");
+        assert_eq!(outcomes[0]["status"], "passed", "{outcomes:?}");
+        assert_eq!(
+            outcomes[0]["command"][1], "affected-v2",
+            "the changed command must run instead of the cached one: {outcomes:?}"
+        );
+        assert_eq!(
+            outcomes[3]["criterion"], "unaffected-cached",
+            "{outcomes:?}"
+        );
+        assert_eq!(marker_runs(markers.path(), "affected"), 2);
+        assert_eq!(marker_runs(markers.path(), "affected-v2"), 1);
+        assert_eq!(marker_runs(markers.path(), "unaffected"), 2);
+        assert_eq!(marker_runs(markers.path(), "env-gate"), 2);
+        let unaffected_lines = marker_lines(markers.path(), "unaffected");
+        assert_eq!(unaffected_lines.len(), 2, "{unaffected_lines:?}");
+        assert!(
+            unaffected_lines[1]
+                .split('|')
+                .next()
+                .unwrap_or_default()
+                .ends_with("/docs"),
+            "the working directory change did not take effect: {unaffected_lines:?}"
+        );
+        let env_flags: Vec<String> = marker_lines(markers.path(), "env-gate")
+            .iter()
+            .filter_map(|line| line.split_once('|').map(|(_, flag)| flag.to_string()))
+            .collect();
+        assert_eq!(env_flags, vec!["one", "two"], "{env_flags:?}");
+
+        // Removing the cache directory makes the next run execute the gate again.
+        std::fs::remove_dir_all(&cache_dir).unwrap();
+        let one_gate = json!([
+            {"criterion": "affected", "args": ["affected"], "inputPaths": ["src"]}
+        ]);
+        let (fifth, outcomes) = run_verify_gate_job(&root, &pnpm, &one_gate, "job-gate-5").await;
+        assert_eq!(fifth["status"], "succeeded", "{fifth}");
+        assert_eq!(outcomes[0]["status"], "passed", "{outcomes:?}");
+        assert_eq!(marker_runs(markers.path(), "affected"), 3);
+        assert!(cache_dir.is_dir(), "the removed cache was not recreated");
+    }
+
+    #[tokio::test]
+    async fn syncs_origin_main_before_intent_verify_and_fails_the_job_on_fetch_or_merge_error() {
+        // Success: origin/main is ahead of the local base; verify runs on the merged tree.
+        let adapter = Arc::new(ProbeAdapter::new("origin-change.txt"));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let origin_commit = advance_origin_main(&root, "origin-change.txt", "from origin\n");
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer("job-sync", "probe", json!({}));
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-sync",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            adapter.seen(),
+            Some(true),
+            "verify did not run on the tree merged with origin/main"
+        );
+        assert!(
+            tree_files(&root, &integration).contains("origin-change.txt"),
+            "the intent branch was not merged with origin/main"
+        );
+        git_output(
+            &root,
+            &["merge-base", "--is-ancestor", &origin_commit, &integration],
+        );
+
+        // Shared isolation (no isolation field) still fetches and merges origin/main before verify.
+        let shared_adapter = Arc::new(ProbeAdapter::new("shared-origin.txt"));
+        let (dir, jobs) = manager_with(shared_adapter.clone(), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let _shared_remote = add_origin(&root);
+        let shared_origin = advance_origin_main(&root, "shared-origin.txt", "shared origin\n");
+        let shared_offer = JobOffer {
+            job_id: "job-sync-shared".to_string(),
+            intent_id: "intent-1".to_string(),
+            stage: "verify".to_string(),
+            runtime: "probe".to_string(),
+            payload: json!({"projectKey": "p", "kind": "verify", "syncBase": false}),
+            lease_until: lease(),
+        };
+        let accepted = jobs.accept(&shared_offer).unwrap();
+        assert_eq!(accepted.isolation, Isolation::Shared);
+        let messages = run_accepted(&jobs, shared_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            shared_adapter.seen(),
+            Some(true),
+            "shared verify did not run on the tree merged with origin/main"
+        );
+        let shared_branch = "intentra/intent-1-task";
+        assert!(
+            tree_files(&root, shared_branch).contains("shared-origin.txt"),
+            "the shared verify branch was not merged with origin/main"
+        );
+        git_output(
+            &root,
+            &["merge-base", "--is-ancestor", &shared_origin, shared_branch],
+        );
+
+        // Fetch error: no origin/main, so verify fails for retry without falling back to local base.
+        let probe = Arc::new(ProbeAdapter::new("README.md"));
+        let adapter: Arc<dyn AgentAdapter> = probe.clone();
+        let (_dir, jobs) = manager_with(adapter, 2).await;
+        let offer = intent_verify_offer("job-no-origin", "probe", json!({"syncBase": false}));
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(error.contains("cannot fetch origin/main"), "{error}");
+        assert_eq!(probe.seen(), None, "verify ran without origin/main");
+
+        // Merge error: origin/main conflicts with the intent branch and the resolver leaves the
+        // conflict unresolved; verify fails before the verifier runs and the branch stays put.
+        let concrete = Arc::new(ConflictingAdapter::new(false));
+        let adapter: Arc<dyn AgentAdapter> = concrete.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let integration = ensure_integration(&root, true);
+        let integration_head = head_of(&root, &integration);
+        let _remote = add_origin(&root);
+        advance_origin_main(&root, "README.md", "origin\n");
+        let offer = intent_verify_offer("job-conflict", "resolver", json!({}));
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(error.contains("cannot sync origin/main into"), "{error}");
+        assert!(
+            error.contains("conflict markers remain in README.md"),
+            "{error}"
+        );
+        assert_eq!(head_of(&root, &integration), integration_head);
+        let calls = concrete.specs.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            vec![("merge".to_string(), false)],
+            "the verifier ran on an unmerged tree"
+        );
+        let listed = git_output(&root, &["worktree", "list"]);
+        assert!(!listed.contains("job-conflict"), "{listed}");
+    }
+
+    #[tokio::test]
+    async fn commits_with_the_structured_commit_message_or_the_summary_fallback_and_rejects_agent_writes_to_git()
+     {
+        let legacy: AgentResult = serde_json::from_value(json!({
+            "status": "succeeded",
+            "summary": "Legacy summary",
+        }))
+        .unwrap();
+        assert!(legacy.commit_message.is_none());
+
+        let cases: [(WritingAdapter, &str, &str); 3] = [
+            (
+                WritingAdapter::new(&[("structured.txt", "one\n")])
+                    .with_summary(Some("summary text"))
+                    .with_commit_message("Add the structured message"),
+                "Add the structured message\n\nMade-by: Intentra",
+                "Add the structured message\n\nMade-by: Intentra",
+            ),
+            (
+                WritingAdapter::new(&[("summary.txt", "two\n")])
+                    .with_summary(Some("  Preserve the summary message  \n")),
+                "Preserve the summary message\n\nMade-by: Intentra",
+                "Preserve the summary message\n\nMade-by: Intentra",
+            ),
+            (
+                WritingAdapter::new(&[("fallback.txt", "three\n")]).with_summary(Some("   ")),
+                "demo\n\nMade-by: Intentra",
+                "demo\n\nMade-by: Intentra",
+            ),
+        ];
+        for (adapter, expected_message, expected_result_message) in cases {
+            let (dir, jobs) = manager_with(Arc::new(adapter), 2).await;
+            let root = dir.path().canonicalize().unwrap();
+            let offer = offer(
+                "job-commit",
+                "writer",
+                json!({"projectKey": "p", "task": "demo"}),
+                &lease(),
+            );
+            let accepted = jobs.accept(&offer).unwrap();
+            let branch = accepted.work_branch.clone();
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "succeeded", "{result}");
+            assert_eq!(result["commitMessage"], expected_result_message, "{result}");
+            let message = git_output(&root, &["log", "-1", "--format=%B", &branch]);
+            assert_eq!(message.trim_end(), expected_message, "{message}");
+        }
+
+        let (dir, jobs) = manager_with(Arc::new(DotGitAdapter), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let main_head = head_of(&root, "HEAD");
+        let dotgit_offer = offer(
+            "job-dotgit",
+            "dotgit",
+            json!({"projectKey": "p", "task": "demo"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&dotgit_offer).unwrap();
+        let branch = accepted.work_branch.clone();
+        let messages = run_accepted(&jobs, dotgit_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        assert!(
+            result["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(".git"),
+            "{result}"
+        );
+        assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-dotgit");
+        assert!(
+            std::fs::read_to_string(worktree.join(".git"))
+                .unwrap()
+                .starts_with("gitdir:"),
+            "the .git pointer was not restored"
+        );
+
+        let (dir, jobs) = manager_with(Arc::new(GitIndexAdapter), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let main_head = head_of(&root, "HEAD");
+        let index_offer = offer(
+            "job-git-index",
+            "git-index",
+            json!({"projectKey": "p", "task": "demo"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&index_offer).unwrap();
+        let branch = accepted.work_branch.clone();
+        let messages = run_accepted(&jobs, index_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        assert!(
+            result["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(".git"),
+            "{result}"
+        );
+        assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-git-index");
+        assert_eq!(
+            git_output(&worktree, &["diff", "--cached", "--name-only"]),
+            "",
+            "the index was not restored"
+        );
+
+        let (dir, jobs) = manager_with(Arc::new(GitHookAdapter), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let main_head = head_of(&root, "HEAD");
+        let hook_offer = offer(
+            "job-git-hook",
+            "git-hook",
+            json!({"projectKey": "p", "task": "demo"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&hook_offer).unwrap();
+        let branch = accepted.work_branch.clone();
+        let messages = run_accepted(&jobs, hook_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        assert!(
+            result["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(".git"),
+            "{result}"
+        );
+        assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-git-hook");
+        assert!(
+            !worktree.join("hook-ran").exists(),
+            "the hook executed during the rejected job"
+        );
+        assert!(
+            !root.join(".git").join("hooks").join("pre-commit").exists(),
+            "the hook file was not removed"
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_agent_writes_to_git_index_or_hooks_and_restores_git_metadata() {
+        for (job_id, target) in [
+            ("job-index", GitMetadataTarget::Index),
+            ("job-hook", GitMetadataTarget::Hook),
+            ("job-intent-ref", GitMetadataTarget::IntentBranch),
+        ] {
+            let (dir, jobs) = manager_with(Arc::new(GitMetadataAdapter { target }), 2).await;
+            let root = dir.path().canonicalize().unwrap();
+            let main_head = head_of(&root, "HEAD");
+            git_output(
+                &root,
+                &["update-ref", "refs/heads/intentra/other-task", &main_head],
+            );
+            git_output(
+                &root,
+                &["update-ref", "refs/remotes/origin/main", &main_head],
+            );
+            let offer = offer(
+                job_id,
+                "gitmeta",
+                json!({"projectKey": "p", "task": "demo"}),
+                &lease(),
+            );
+            let accepted = jobs.accept(&offer).unwrap();
+            let branch = accepted.work_branch.clone();
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "failed", "{result}");
+            assert!(result["result"].is_null(), "{result}");
+            assert!(
+                result["error"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains(".git"),
+                "{result}"
+            );
+            assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+            assert_eq!(
+                head_of(&root, "refs/heads/intentra/other-task"),
+                main_head,
+                "another intent branch was changed or removed"
+            );
+            assert_eq!(
+                head_of(&root, "refs/remotes/origin/main"),
+                main_head,
+                "the remote-tracking ref was changed or removed"
+            );
+            let worktree = root
+                .join(crate::git::INTENTRA_DIR)
+                .join("worktrees")
+                .join(job_id);
+            assert_eq!(
+                git_output(&worktree, &["status", "--porcelain"]).trim(),
+                "",
+                "the worktree index was not restored"
+            );
+            assert!(!worktree.join("hook-ran.txt").exists(), "the hook executed");
+            if matches!(target, GitMetadataTarget::Hook) {
+                let raw = git_output(&worktree, &["rev-parse", "--git-path", "hooks/pre-commit"]);
+                let path = PathBuf::from(raw.trim());
+                let hook = if path.is_absolute() {
+                    path
+                } else {
+                    worktree.join(path)
+                };
+                assert!(!hook.exists(), "the hook file was not removed");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn preserves_runner_owned_metadata_and_rejects_agent_ref_writes() {
+        for (job_id, target) in [
+            ("job-ref-index", GitMetadataTarget::Index),
+            ("job-intent-ref", GitMetadataTarget::IntentRef),
+            ("job-remote-ref", GitMetadataTarget::RemoteRef),
+        ] {
+            let (dir, jobs) = manager_with(Arc::new(GitMetadataAdapter { target }), 2).await;
+            let root = dir.path().canonicalize().unwrap();
+            let main_head = head_of(&root, "HEAD");
+            let other = git_output(
+                &root,
+                &[
+                    "commit-tree",
+                    "HEAD^{tree}",
+                    "-p",
+                    &main_head,
+                    "-m",
+                    "other",
+                ],
+            )
+            .trim()
+            .to_string();
+            let intent_ref = "refs/heads/intentra/intent-other-task";
+            let remote_ref = "refs/remotes/origin/main";
+            git_output(&root, &["update-ref", intent_ref, &other]);
+            git_output(&root, &["update-ref", remote_ref, &other]);
+            let git_dir = root.join(".git");
+            let shared_files: [(&str, Vec<u8>); 4] = [
+                (
+                    "FETCH_HEAD",
+                    format!("{other}\t\tbranch 'main' of test\n").into_bytes(),
+                ),
+                ("ORIG_HEAD", format!("{other}\n").into_bytes()),
+                ("COMMIT_EDITMSG", b"runner message\n".to_vec()),
+                ("logs/runner-owned", b"runner log\n".to_vec()),
+            ];
+            for (relative, bytes) in &shared_files {
+                let path = git_dir.join(relative);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).unwrap();
+                }
+                std::fs::write(&path, bytes).unwrap();
+            }
+            let offer = offer(
+                job_id,
+                "gitmeta",
+                json!({"projectKey": "p", "task": "demo"}),
+                &lease(),
+            );
+            let accepted = jobs.accept(&offer).unwrap();
+            let branch = accepted.work_branch.clone();
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "failed", "{result}");
+            assert!(result["result"].is_null(), "{result}");
+            assert!(
+                result["error"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains(".git"),
+                "{result}"
+            );
+            assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+            assert_eq!(
+                head_of(&root, intent_ref),
+                other,
+                "another intent branch changed or was deleted"
+            );
+            assert_eq!(
+                head_of(&root, remote_ref),
+                other,
+                "the remote-tracking ref changed or was deleted"
+            );
+            for (relative, bytes) in &shared_files {
+                assert_eq!(
+                    &std::fs::read(git_dir.join(relative)).unwrap(),
+                    bytes,
+                    "{relative} was changed or deleted"
+                );
+            }
         }
     }
 
@@ -3244,6 +8225,7 @@ mod tests {
                     study: Some(study_result()),
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -3270,6 +8252,295 @@ mod tests {
         let result = job_result(&messages);
         assert_eq!(result["status"], "succeeded", "{result}");
         assert_eq!(result["result"]["study"], study_result());
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn prepares_node_modules_from_the_shared_offline_pnpm_store_without_symlinks_and_reports_a_missing_store_package()
+     {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("pnpm-lock.yaml"),
+            "lockfileVersion: '9.0'\nimporters: {}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("package.json"), "{\"name\":\"offline-store\"}\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "node_modules/\n.pnpm-store/\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", "."]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "add pnpm fixture"]);
+
+        let shared = tempfile::tempdir().unwrap();
+        let store_path = shared.path().join("shared-pnpm-store");
+        let fake_bin = tempfile::tempdir().unwrap();
+        let log_path = fake_bin.path().join("pnpm.log");
+        let script = format!(
+            "log='{}'\nmode=online\ncase \" $* \" in *\" --offline \"*) mode=offline ;; esac\nprintf '%s|%s|%s\\n' \"$mode\" \"$(pwd -P)\" \"$*\" >> \"$log\"\nstore=''\nprevious=''\nfor arg in \"$@\"; do\n  if [ \"$previous\" = '--store-dir' ]; then\n    store=\"$arg\"\n  fi\n  previous=\"$arg\"\ndone\nif [ \"$mode\" = 'online' ]; then\n  mkdir -p \"$store/packages/present-package\"\n  printf 'present\\n' > \"$store/packages/present-package/index.js\"\n  exit 0\nfi\nif [ -L node_modules ] || [ -e node_modules ]; then\n  printf 'preexisting node_modules\\n' >&2\n  exit 3\nfi\nif grep -q 'missing-package' pnpm-lock.yaml; then\n  printf 'ERR_PNPM_NO_OFFLINE_TARBALL missing package missing-package not found in the store\\n' >&2\n  exit 1\nfi\nmkdir -p node_modules/fake-pkg\nprintf 'installed\\n' > node_modules/fake-pkg/index.js\nexit 0",
+            log_path.display()
+        );
+        let _ = write_fake_pnpm(fake_bin.path(), &script);
+        let mut path_entries = vec![fake_bin.path().to_path_buf()];
+        if let Some(existing) = std::env::var_os("PATH") {
+            path_entries.extend(std::env::split_paths(&existing));
+        }
+        let path_env = std::env::join_paths(path_entries).unwrap();
+        let store = PnpmStore::new(&store_path).with_path_env(path_env);
+
+        let registry = Registry::new();
+        let host = RunnerHost::new(Arc::clone(&registry));
+        let mcp = Arc::new(McpServer::bind(registry).await.unwrap());
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(
+            WritingAdapter::new(&[
+                ("app.txt", "ok\n"),
+                (
+                    "pnpm-lock.yaml",
+                    "lockfileVersion: '9.0'\nimporters: {}\nmissing-package: 1.0.0\n",
+                ),
+            ])
+            .with_summary(Some("build with a lockfile change")),
+        );
+        let jobs = JobManager::with_pnpm_store(
+            ExecutorConfig {
+                roots: vec![root.clone()],
+                workspaces: BTreeMap::from([("p".to_string(), root.clone())]),
+                max_concurrent_jobs: 2,
+            },
+            AdapterRegistry::new(vec![adapter]),
+            mcp,
+            host,
+            store,
+        );
+
+        let build_offer = offer(
+            "job-store-build",
+            "writer",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "build",
+                "task": "offline-store",
+                "rework": true,
+            }),
+            &lease(),
+        );
+        let accepted = jobs.accept(&build_offer).unwrap();
+        let messages = run_accepted(&jobs, build_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-store-build");
+        let node_modules = worktree.join("node_modules");
+        let metadata = std::fs::symlink_metadata(&node_modules).unwrap();
+        assert!(
+            metadata.is_dir() && !metadata.file_type().is_symlink(),
+            "node_modules must be a real directory, not a symlink"
+        );
+        assert!(node_modules.join("fake-pkg").join("index.js").is_file());
+        assert!(
+            std::fs::symlink_metadata(worktree.join(".pnpm-store")).is_err(),
+            "a local .pnpm-store entered the worktree"
+        );
+        assert!(!store_path.starts_with(&worktree));
+        assert!(!store_path.starts_with(&root));
+        assert!(std::fs::symlink_metadata(root.join(".pnpm-store")).is_err());
+        assert!(
+            store_path
+                .join("packages")
+                .join("present-package")
+                .join("index.js")
+                .is_file(),
+            "the shared store was not populated online"
+        );
+
+        let log = std::fs::read_to_string(&log_path).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        let online: Vec<&str> = lines[0].split('|').collect();
+        assert_eq!(online[0], "online", "{log}");
+        assert_eq!(Path::new(online[1]), root.as_path(), "{log}");
+        assert_eq!(
+            online[2],
+            format!(
+                "install --frozen-lockfile --store-dir {}",
+                store_path.display()
+            ),
+            "{log}"
+        );
+        let offline: Vec<&str> = lines[1].split('|').collect();
+        assert_eq!(offline[0], "offline", "{log}");
+        assert_eq!(
+            Path::new(offline[1]),
+            worktree.canonicalize().unwrap().as_path(),
+            "{log}"
+        );
+        assert_eq!(
+            offline[2],
+            format!(
+                "install --offline --frozen-lockfile --store-dir {}",
+                store_path.display()
+            ),
+            "{log}"
+        );
+        let committed = git_output(
+            &root,
+            &["ls-tree", "-r", "--name-only", "intentra/intent-1-task"],
+        );
+        assert!(committed.contains("app.txt"), "{committed}");
+        assert!(!committed.contains("node_modules"), "{committed}");
+        assert!(!committed.contains(".pnpm-store"), "{committed}");
+
+        let integration = "intentra/intent-1-task";
+        let integration_tip = head_of(&root, integration);
+        let missing_offer = offer(
+            "job-store-missing",
+            "writer",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "verify",
+                "task": "offline-store",
+            }),
+            &lease(),
+        );
+        let accepted = jobs.accept(&missing_offer).unwrap();
+        let messages = run_accepted(&jobs, missing_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(error.contains("missing package"), "{error}");
+        assert!(
+            error.contains("refresh the shared store online from the lockfile and retry"),
+            "{error}"
+        );
+        assert!(error.contains(&store_path.display().to_string()), "{error}");
+        assert_eq!(
+            head_of(&root, integration),
+            integration_tip,
+            "the integration branch moved on a failed offline install"
+        );
+        let missing_worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-store-missing");
+        assert!(
+            std::fs::symlink_metadata(missing_worktree.join("node_modules")).is_err(),
+            "a symlink fallback was created after the missing package"
+        );
+        assert!(std::fs::symlink_metadata(missing_worktree.join(".pnpm-store")).is_err());
+        let log = std::fs::read_to_string(&log_path).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 3, "{log}");
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|line| line.starts_with("online|"))
+                .count(),
+            1,
+            "the shared store was refreshed from the task branch: {log}"
+        );
+        assert!(
+            lines[2].ends_with(&format!(
+                "|install --offline --frozen-lockfile --store-dir {}",
+                store_path.display()
+            )),
+            "{log}"
+        );
+    }
+
+    #[cfg(unix)]
+    struct SecretEnvGuard {
+        previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    }
+
+    #[cfg(unix)]
+    impl SecretEnvGuard {
+        fn set() -> Self {
+            let entries = [
+                ("INTENTRA_TOKEN", "runner-session-secret"),
+                ("INTENTRA_MODEL_API_KEY", "runner-model-secret"),
+                ("NPM_CONFIG_STORE_DIR", "/tmp/foreign-npm-store"),
+                ("PNPM_STORE_DIR", "/tmp/foreign-pnpm-store"),
+            ];
+            let mut previous = Vec::new();
+            for (key, value) in entries {
+                previous.push((key, std::env::var_os(key)));
+                // The test owns these keys for its duration and restores them on drop.
+                unsafe { std::env::set_var(key, value) };
+            }
+            Self { previous }
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for SecretEnvGuard {
+        fn drop(&mut self) {
+            for (key, value) in &self.previous {
+                unsafe {
+                    match value {
+                        Some(value) => std::env::set_var(key, value),
+                        None => std::env::remove_var(key),
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn worktree_pnpm_lifecycle_scripts_do_not_receive_runner_secrets() {
+        let _secrets = SecretEnvGuard::set();
+        let worktree = tempfile::tempdir().unwrap();
+        let shared = tempfile::tempdir().unwrap();
+        let store_path = shared.path().join("shared-pnpm-store");
+        std::fs::create_dir_all(&store_path).unwrap();
+        std::fs::write(
+            worktree.path().join("pnpm-lock.yaml"),
+            "lockfileVersion: '9.0'\nimporters: {}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            worktree.path().join("package.json"),
+            "{\"name\":\"env-check\",\"scripts\":{\"postinstall\":\"sh postinstall.sh\"}}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            worktree.path().join("postinstall.sh"),
+            "if [ -n \"${INTENTRA_TOKEN+x}\" ] || [ -n \"${INTENTRA_MODEL_API_KEY+x}\" ]; then\n  printf 'leaked %s %s\\n' \"${INTENTRA_TOKEN-}\" \"${INTENTRA_MODEL_API_KEY-}\" > secret-leak.txt\n  exit 7\nfi\nprintf '%s|%s\\n' \"${npm_config_store_dir-}\" \"${NPM_CONFIG_STORE_DIR-}\" > seen-store-env.txt\n",
+        )
+        .unwrap();
+        let fake_bin = tempfile::tempdir().unwrap();
+        write_fake_pnpm(
+            fake_bin.path(),
+            "mode=online\ncase \" $* \" in *\" --offline \"*) mode=offline ;; esac\nif [ \"$mode\" = offline ]; then\n  sh ./postinstall.sh || exit $?\n  mkdir -p node_modules/fake-pkg\n  printf 'installed\\n' > node_modules/fake-pkg/index.js\nfi\nexit 0",
+        );
+        let mut path_entries = vec![fake_bin.path().to_path_buf()];
+        if let Some(existing) = std::env::var_os("PATH") {
+            path_entries.extend(std::env::split_paths(&existing));
+        }
+        let path_env = std::env::join_paths(path_entries).unwrap();
+        let store = PnpmStore::new(&store_path).with_path_env(path_env);
+        store.prepare_worktree(worktree.path()).await.unwrap();
+        assert!(
+            !worktree.path().join("secret-leak.txt").exists(),
+            "the worktree pnpm lifecycle script inherited runner secrets"
+        );
+        assert!(
+            worktree
+                .path()
+                .join("node_modules/fake-pkg/index.js")
+                .is_file()
+        );
+        let seen = std::fs::read_to_string(worktree.path().join("seen-store-env.txt")).unwrap();
+        assert_eq!(
+            seen.trim(),
+            format!("{}|", store_path.display()),
+            "pnpm saw unexpected store environment: {seen}"
+        );
     }
 
     struct CatalogueAdapter {
@@ -3310,6 +8581,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }

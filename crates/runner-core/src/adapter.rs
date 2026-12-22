@@ -159,6 +159,8 @@ pub struct AgentResult {
     pub usage: Usage,
     #[serde(default)]
     pub links: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_message: Option<String>,
 }
 
 /// The limits of the centre's `StudyResultSchema`. A study the runner reports must parse there,

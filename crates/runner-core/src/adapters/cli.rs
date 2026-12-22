@@ -156,7 +156,7 @@ impl CliAdapter {
         };
         let output = outcome?;
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let (summary, status, findings, verdict, study) =
+        let (summary, status, findings, verdict, commit_message, study) =
             if self.config.output_mode == OutputMode::Jsonl {
                 let final_json = self.final_json(spec, &stdout)?;
                 (
@@ -166,11 +166,13 @@ impl CliAdapter {
                     final_json.status,
                     final_json.findings,
                     final_json.verdict,
+                    final_json.commit_message,
                     final_json.study,
                 )
             } else {
                 (
                     Some(tail(stdout.trim(), MAX_SUMMARY_BYTES)),
+                    None,
                     None,
                     None,
                     None,
@@ -190,6 +192,7 @@ impl CliAdapter {
                 study,
                 usage: Usage::default(),
                 links: Vec::new(),
+                commit_message,
             });
         }
         let result_status = match status {
@@ -212,6 +215,7 @@ impl CliAdapter {
             study,
             usage: Usage::default(),
             links: Vec::new(),
+            commit_message,
         })
     }
 
@@ -325,6 +329,7 @@ struct Validated {
     status: Option<JobResultStatus>,
     findings: Option<Value>,
     verdict: Option<Value>,
+    commit_message: Option<String>,
     study: Option<Value>,
 }
 
@@ -333,7 +338,7 @@ fn parse_final_json(value: &Value) -> Result<Validated, String> {
     for key in object.keys() {
         if !matches!(
             key.as_str(),
-            "summary" | "status" | "findings" | "verdict" | "study"
+            "summary" | "status" | "findings" | "verdict" | "commitMessage" | "study"
         ) {
             return Err(format!("unknown final JSON field {key}"));
         }
@@ -370,6 +375,11 @@ fn parse_final_json(value: &Value) -> Result<Validated, String> {
             Some(item.clone())
         }
     };
+    let commit_message = match object.get("commitMessage") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.clone()),
+        Some(_) => return Err("commitMessage must be a string".to_string()),
+    };
     let study = match object.get("study") {
         None | Some(Value::Null) => None,
         Some(item) => {
@@ -382,6 +392,7 @@ fn parse_final_json(value: &Value) -> Result<Validated, String> {
         status,
         findings,
         verdict,
+        commit_message,
         study,
     })
 }
