@@ -7,6 +7,66 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
+### Added
+
+- Project study: creating a project starts one study intent over its repository and saved source
+  set; a study research job writes source-linked claims through the internal claims API, upserts
+  them by project and key, keeps protected claims unchanged, marks claims with missing or
+  out-of-set sources stale, and stops at acceptance. `GET`/`PUT /api/projects/{key}/sources`,
+  `GET /api/projects/{key}/study` and `POST /api/projects/{key}/study/refresh` serve and refresh
+  the state, and the project memory page shows the latest study run and lets an editor or owner
+  narrow the source set and refresh it.
+- Runner study result: a research job reports a study through `submit_study` or the CLI final JSON
+  `study` field. The runner validates it against the study schema limits and the relative
+  existing-file rules for `codeRef`, and stores it in `job.result.study`.
+- Runner gate cache: the gate cache lives outside the worktree in `.intentra/gate-cache` and is
+  not committed. A passing gate result is keyed by the hash of files in its declared input paths,
+  the command, the working directory and the environment passed to the gate; a matching pass is
+  reused, failed gates rerun, and a tree change reruns only gates with a changed declared input
+  path plus gates with no declared input paths.
+- Runner parallel test packages: full intent verify runs independent test packages in parallel
+  with isolated ports, databases and temporary directories. The report records each package's
+  start and end time, no two packages running together share a port or database, and the combined
+  result equals the sequential result.
+- Runner worktree setup: each job worktree installs `node_modules` from a shared pnpm store
+  outside the worktree with `pnpm install --offline --frozen-lockfile`; the store is populated
+  from the lockfile before jobs start, no symlink or `.pnpm-store` enters the worktree or commit,
+  and a package missing from the store fails the job with an explicit missing-package error.
+- Runner default concurrency: the default `max_concurrent_jobs` is 3 and the runner advertises it
+  to the centre in hello. With the default 20% workspace reservation the centre keeps two batch
+  slots and one interactive reserve slot, so two independent task verify jobs of one build pass
+  run at once while a dependent task verify waits for its dependency.
+
+### Changed
+
+- Intent verify: before verify the runner fetches `origin/main` and merges it into the intent
+  branch through the existing resolver; a fetch or merge failure fails verify for retry with no
+  fallback to the local base. Intent verify may change only the mechanical whitelist, which is
+  files produced by a documented project generator and files changed by resolving a merge
+  conflict; any other edit fails verify, leaves the intent branch tip unchanged and routes the
+  rejected edit to its owning task. A failing e2e gate is retried once and both attempts are
+  recorded without changing timeout settings or timeout files.
+- The runner commits the worktree from a structured `commitMessage` in the job result: a non-empty
+  structured message wins over the trimmed summary, and the task label is the fallback only when
+  both are blank.
+- Plan validation: each task owns its DoD files; a verify DoD file must lie inside its task paths
+  and not in a dependency task's paths, and a dependent docs, research or tests task that covers a
+  dependency's changed behaviour is rejected. The planner recommends one reviewer for small docs,
+  research and test-authoring tasks.
+- Commit messages: every runner commit describes the actual change in English, uses
+  `taskId: description` when a task identifier exists or the description alone otherwise, and ends
+  with the `Made-by: Intentra` trailer. The contract covers agent commits, clean task merges, base
+  syncs and conflict resolutions, and rejects pipeline stage names, task labels and `intentra` as
+  the description.
+
+### Fixed
+
+- The runner pushes the intent integration branch `intentra/<intent>-task` to `origin` after each
+  stage merge so the human can review and merge it; the pre-push guard allows that branch while
+  job branches (`intentra/*--*`) and worktree branches stay local.
+
 ## [0.13.1] - 2026-12-18
 
 ### Fixed
