@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { JobResult } from '../src/index.js';
 import {
   AgentRefSchema,
   CenterToRunnerMessageSchema,
@@ -170,9 +171,36 @@ describe('runner WS protocol', () => {
       status: 'succeeded',
       result: { summary: 'ok' },
       commitMessage: 'Add structured commit message',
-    } satisfies Record<string, unknown>);
+    } satisfies JobResult);
     if (withMessage.type !== 'job.result') throw new Error('payload must parse as a job.result');
     expect(withMessage.commitMessage).toBe('Add structured commit message');
+  });
+
+  it.each([
+    ['absent', undefined, undefined],
+    ['blank', '   ', '   '],
+    ['non-empty', 'Ship the commit contract', 'Ship the commit contract'],
+  ] as const)('keeps an %s commitMessage distinct in a job result', (_name, commitMessage, expected) => {
+    const payload: Record<string, unknown> = {
+      type: 'job.result',
+      jobId: JOB_ID,
+      status: 'succeeded',
+    };
+    if (commitMessage !== undefined) payload.commitMessage = commitMessage;
+    const message = RunnerToCenterMessageSchema.parse(payload);
+    if (message.type !== 'job.result') throw new Error('payload must parse as a job.result');
+    expect(message.commitMessage).toBe(expected);
+  });
+
+  it('rejects a non-string commitMessage', () => {
+    expect(
+      RunnerToCenterMessageSchema.safeParse({
+        type: 'job.result',
+        jobId: JOB_ID,
+        status: 'succeeded',
+        commitMessage: 42,
+      }).success,
+    ).toBe(false);
   });
 
   it('accepts the center answer with the escalation option and rejects an empty one', () => {
