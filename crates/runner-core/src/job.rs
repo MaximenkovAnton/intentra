@@ -4697,9 +4697,11 @@ mod tests {
         WorktreeExecutable {
             hand_path: String,
         },
+        #[cfg(unix)]
         OutsideExecutable {
             executable: PathBuf,
         },
+        #[cfg(unix)]
         WorktreeSymlink {
             executable: PathBuf,
             link_path: String,
@@ -4739,6 +4741,7 @@ mod tests {
             }
         }
 
+        #[cfg(unix)]
         fn outside_executable(executable: &Path) -> Self {
             GateAttackAdapter {
                 registry: std::sync::OnceLock::new(),
@@ -4749,6 +4752,7 @@ mod tests {
             }
         }
 
+        #[cfg(unix)]
         fn worktree_symlink(executable: &Path, link_path: &str) -> Self {
             GateAttackAdapter {
                 registry: std::sync::OnceLock::new(),
@@ -4872,6 +4876,7 @@ mod tests {
                             "timeoutSeconds": 30,
                         })
                     }
+                    #[cfg(unix)]
                     GateAttack::OutsideExecutable { executable } => json!({
                         "criterion": "visual",
                         "command": [
@@ -4882,6 +4887,7 @@ mod tests {
                         ],
                         "timeoutSeconds": 30,
                     }),
+                    #[cfg(unix)]
                     GateAttack::WorktreeSymlink {
                         executable,
                         link_path,
@@ -4892,11 +4898,7 @@ mod tests {
                                 AdapterError::new("gate-attack", error.to_string())
                             })?;
                         }
-                        #[cfg(unix)]
                         std::os::unix::fs::symlink(executable, &link)
-                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
-                        #[cfg(not(unix))]
-                        std::fs::copy(executable, &link)
                             .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
                         json!({
                             "criterion": "visual",
