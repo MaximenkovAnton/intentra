@@ -67,6 +67,7 @@ pub struct JobReport {
     pub report: Option<Value>,
     pub findings: Option<Value>,
     pub verdict: Option<Value>,
+    pub study: Option<Value>,
 }
 
 #[derive(Debug)]
@@ -425,6 +426,12 @@ pub async fn call_tool(
                 report.report = Some(args.clone());
             });
             Ok(json!({"accepted": "report"}))
+        }
+        "submit_study" => {
+            crate::adapter::validate_study_result(args)?;
+            crate::adapter::validate_study_code_refs(&tools.worktree, args)?;
+            registry.update_report(&tools.job_id, |report| report.study = Some(args.clone()));
+            Ok(json!({"accepted": "study"}))
         }
         "submit_findings" => {
             let findings = args
@@ -821,6 +828,60 @@ pub fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "submit_study",
+            "description": "Submit the study result of this research stage: a summary, source-linked claims and the paths it could not read.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string", "minLength": 1, "maxLength": 4096},
+                    "claims": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "key": {"type": "string", "minLength": 1, "maxLength": 200},
+                                "statement": {"type": "string", "minLength": 1, "maxLength": 8000},
+                                "probe": {
+                                    "type": "object",
+                                    "properties": {
+                                        "type": {
+                                            "type": "string",
+                                            "enum": ["test", "command", "grep", "file-exists"]
+                                        },
+                                        "spec": {"type": "string", "minLength": 1, "maxLength": 2000}
+                                    },
+                                    "required": ["type", "spec"],
+                                    "additionalProperties": false
+                                },
+                                "expected": {"type": "string", "minLength": 1, "maxLength": 2000},
+                                "codeRef": {
+                                    "type": "object",
+                                    "properties": {
+                                        "path": {"type": "string", "minLength": 1, "maxLength": 1000},
+                                        "symbol": {"type": "string", "minLength": 1, "maxLength": 500},
+                                        "blobSha": {"type": "string", "minLength": 1, "maxLength": 200}
+                                    },
+                                    "required": ["path", "blobSha"],
+                                    "additionalProperties": false
+                                }
+                            },
+                            "required": ["key", "statement", "probe", "expected", "codeRef"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "missingPaths": {
+                        "type": "array",
+                        "maxItems": 500,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 500}
+                    },
+                    "reason": {"type": "string", "minLength": 1, "maxLength": 2000}
+                },
+                "required": ["summary", "claims", "missingPaths"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "skills_list",
             "description": "List this job's skill catalogue: slug, title and description. Load a body with skill_load.",
             "inputSchema": {
@@ -1060,13 +1121,14 @@ mod tests {
     fn tool_definitions_are_json_schemas() {
         let definitions = tool_definitions();
         let array = definitions.as_array().expect("tool definitions is a list");
-        assert_eq!(array.len(), 14);
+        assert_eq!(array.len(), 15);
         let names: Vec<&str> = array
             .iter()
             .filter_map(|definition| definition["name"].as_str())
             .collect();
         assert!(names.contains(&"skills_list"), "{names:?}");
         assert!(names.contains(&"skill_load"), "{names:?}");
+        assert!(names.contains(&"submit_study"), "{names:?}");
         for definition in array {
             assert!(definition["name"].is_string());
             assert_eq!(definition["inputSchema"]["type"], "object");
@@ -1215,6 +1277,188 @@ mod tests {
             validate_card(&non_string_alternatives).unwrap_err(),
             "intent card alternatives must be a non-empty array"
         );
+    }
+
+    fn study_result() -> Value {
+        json!({
+            "summary": "Read the README and the module list.",
+            "claims": [{
+                "key": "readme-lists-gates",
+                "statement": "The README lists the gates.",
+                "probe": {"type": "grep", "spec": "gates"},
+                "expected": "the README names the gates",
+                "codeRef": {
+                    "path": "lib.ts",
+                    "symbol": "find_me",
+                    "blobSha": "0123456789abcdef"
+                }
+            }],
+            "missingPaths": ["docs/removed.md"]
+        })
+    }
+
+    #[tokio::test]
+    async fn submit_study_is_declared_and_stores_the_result() {
+        let (_dir, tools) = worktree();
+        let registry = Registry::new();
+        registry.register("job-1", tools.clone());
+        let definitions = tool_definitions();
+        let schema = definitions
+            .as_array()
+            .expect("tool definitions is a list")
+            .iter()
+            .find(|definition| definition["name"] == "submit_study")
+            .expect("submit_study is declared")["inputSchema"]
+            .clone();
+        assert_eq!(
+            schema["required"],
+            json!(["summary", "claims", "missingPaths"])
+        );
+        assert_eq!(schema["properties"]["claims"]["maxItems"], 200);
+        assert_eq!(schema["properties"]["missingPaths"]["maxItems"], 500);
+
+        let study = study_result();
+        let accepted = call_tool(&registry, &tools, "submit_study", &study)
+            .await
+            .unwrap();
+        assert_eq!(accepted, json!({"accepted": "study"}));
+        let report = registry.take_report("job-1");
+        assert_eq!(report.study, Some(study));
+    }
+
+    #[tokio::test]
+    async fn a_study_claim_must_reference_an_existing_relative_file() {
+        let (_dir, tools) = worktree();
+        let registry = Registry::new();
+        registry.register("job-1", tools.clone());
+
+        let mut missing = study_result();
+        missing["claims"][0]["codeRef"]["path"] = json!("missing.ts");
+        let error = call_tool(&registry, &tools, "submit_study", &missing)
+            .await
+            .unwrap_err();
+        assert!(error.contains("missing file"), "{error}");
+
+        for path in ["../outside.ts", "/etc/passwd"] {
+            let mut escaped = study_result();
+            escaped["claims"][0]["codeRef"]["path"] = json!(path);
+            assert!(
+                call_tool(&registry, &tools, "submit_study", &escaped)
+                    .await
+                    .is_err(),
+                "{path} was accepted"
+            );
+        }
+
+        let mut escaped_missing = study_result();
+        escaped_missing["missingPaths"] = json!(["../removed.md"]);
+        let error = call_tool(&registry, &tools, "submit_study", &escaped_missing)
+            .await
+            .unwrap_err();
+        assert!(error.contains("worktree"), "{error}");
+
+        assert!(registry.take_report("job-1").study.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_study_claim_cannot_leave_the_worktree_through_a_symlink() {
+        let (dir, tools) = worktree();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(
+            outside.path().join("secret.ts"),
+            "export const secret = 1;\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("secret.ts"),
+            dir.path().join("linked.ts"),
+        )
+        .unwrap();
+        let registry = Registry::new();
+        registry.register("job-1", tools.clone());
+
+        let mut escaped = study_result();
+        escaped["claims"][0]["codeRef"]["path"] = json!("linked.ts");
+        let error = call_tool(&registry, &tools, "submit_study", &escaped)
+            .await
+            .unwrap_err();
+        assert!(error.contains("inside the worktree"), "{error}");
+        assert!(registry.take_report("job-1").study.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_study_without_claims_needs_a_reason() {
+        let (_dir, tools) = worktree();
+        let registry = Registry::new();
+        registry.register("job-1", tools.clone());
+
+        let mut empty = study_result();
+        empty["claims"] = json!([]);
+        let error = call_tool(&registry, &tools, "submit_study", &empty)
+            .await
+            .unwrap_err();
+        assert!(error.contains("reason"), "{error}");
+
+        empty["reason"] = json!("The repository had no readable files.");
+        let accepted = call_tool(&registry, &tools, "submit_study", &empty)
+            .await
+            .unwrap();
+        assert_eq!(accepted, json!({"accepted": "study"}));
+        assert_eq!(
+            registry.take_report("job-1").study.unwrap()["reason"],
+            "The repository had no readable files."
+        );
+    }
+
+    #[test]
+    fn a_study_result_is_checked_against_the_centre_limits() {
+        assert_eq!(
+            crate::adapter::validate_study_result(&study_result()),
+            Ok(())
+        );
+
+        let mut empty_summary = study_result();
+        empty_summary["summary"] = json!("  ");
+        assert!(crate::adapter::validate_study_result(&empty_summary).is_err());
+
+        let mut long_summary = study_result();
+        long_summary["summary"] = json!("a".repeat(4097));
+        assert!(crate::adapter::validate_study_result(&long_summary).is_err());
+
+        let mut unknown_probe = study_result();
+        unknown_probe["claims"][0]["probe"]["type"] = json!("bogus");
+        assert!(crate::adapter::validate_study_result(&unknown_probe).is_err());
+
+        let mut missing_hash = study_result();
+        missing_hash["claims"][0]["codeRef"]
+            .as_object_mut()
+            .unwrap()
+            .remove("blobSha");
+        assert!(crate::adapter::validate_study_result(&missing_hash).is_err());
+
+        let mut too_many_claims = study_result();
+        too_many_claims["claims"] = Value::Array(vec![study_result()["claims"][0].clone(); 201]);
+        assert!(crate::adapter::validate_study_result(&too_many_claims).is_err());
+
+        let mut too_many_paths = study_result();
+        too_many_paths["missingPaths"] = Value::Array(vec![json!("docs/removed.md"); 501]);
+        assert!(crate::adapter::validate_study_result(&too_many_paths).is_err());
+
+        let mut unknown_study_field = study_result();
+        unknown_study_field["extra"] = json!(true);
+        assert!(crate::adapter::validate_study_result(&unknown_study_field).is_err());
+
+        let mut unknown_claim_field = study_result();
+        unknown_claim_field["claims"][0]["extra"] = json!(true);
+        assert!(crate::adapter::validate_study_result(&unknown_claim_field).is_err());
+
+        let mut missing_paths = study_result();
+        missing_paths
+            .as_object_mut()
+            .unwrap()
+            .remove("missingPaths");
+        assert!(crate::adapter::validate_study_result(&missing_paths).is_err());
     }
 
     #[test]

@@ -16,6 +16,7 @@ import { registerMemberRoutes } from './routes/members.js';
 import { registerMemoryRoutes } from './routes/memory.js';
 import { registerOpenApiRoute } from './routes/openapi.js';
 import { registerProjectRoutes } from './routes/projects.js';
+import { registerProjectStudyRoutes } from './routes/project-study.js';
 import { registerRunnerRoutes } from './routes/runners.js';
 import { registerAdminReleaseRoutes } from './routes/admin-releases.js';
 import { registerAgentRoutes } from './routes/agents.js';
@@ -30,9 +31,20 @@ import { registerWorkflowRoutes } from './routes/workflows.js';
 import { registerWorkspaceRoutes } from './routes/workspaces.js';
 import { registerWorkRoutes } from './routes/work.js';
 import { createOrchestrator } from './orchestrator/service.js';
+import { HttpStudyClaimsClient } from './study/claims-client.js';
 
 export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstance> {
-  const deps: AppDeps = 'channels' in input ? input : { ...input, channels: createChannels(input) };
+  const studyClaims =
+    input.studyClaims ??
+    new HttpStudyClaimsClient({
+      baseUrl: input.config.internalApiUrl,
+      token: input.config.memory.internalToken,
+    });
+  const deps: AppDeps = {
+    ...input,
+    channels: 'channels' in input ? input.channels : createChannels(input),
+    studyClaims,
+  };
   const app = Fastify({
     loggerInstance: deps.logger,
     trustProxy: true,
@@ -105,6 +117,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   registerTelegramWebhookRoutes(app, deps);
   registerEmailUnsubscribeRoutes(app, deps);
   registerProjectRoutes(app, deps, guards);
+  registerProjectStudyRoutes(app, deps, guards);
   registerMemberRoutes(app, deps, guards);
   registerWorkspaceRoutes(app, deps, guards);
   registerWorkRoutes(app, deps, guards);

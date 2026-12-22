@@ -43,6 +43,16 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 - Outbound WSS transport with reconnect, job executor, worktrees and git operations, local
   tree-sitter index, MCP stdio server, claim verifier, gate runner, diff summary, and the DSH,
   generic-CLI and mock adapters — see `docs/development/adapters.md`.
+- Commit messages have one boundary per creator. `AGENTS.md` is the agent instruction source for
+  lead, teammate, subagent and board-task stage agents: they write an English description of the
+  actual change, `taskId: description` when a task identifier exists, the description alone
+  otherwise, and the `Made-by: Intentra` trailer. The runner commit-message owner is
+  `crates/runner-core/src/git.rs`, where `commit_message` builds the subject, omits an empty task
+  identifier prefix, strips legacy `intentra:` prefixes and conflict markers, and adds the
+  trailer. `crates/runner-core/src/job.rs` selects the description from the job result change summary
+  for leftover agent changes and task merges, the base change summary for base sync, and the resolver
+  summary for conflict resolution, with a changed-file or conflicted-file description as the
+  fallback. The rule covers new commits only and adds no git hook or CI check.
 - Signed releases and self-update: a `vX.Y.Z` tag builds the binary for five targets and publishes
   an Ed25519-signed update manifest (`.github/workflows/release.yml`); the centre stores the
   manifest and streams the archives, and the runner verifies both signature and SHA-256, applies
@@ -133,6 +143,113 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    runs intake, research, review and human acceptance, writes the dated report
    `docs/research/YYYY-MM-DD-<slug>.md` on the branch and keeps only its summary, changed files and
    link as `Evidence.research`, and its review stage runs one document-review job on the report.
+   The `study` workflow runs research, review and acceptance with no intake. Project creation
+   selects it directly rather than through a card kind, so `workflowForIntentKind('research')`
+   keeps the `research` workflow with intake. Project creation inserts exactly one study intent
+   in `clarifying` status with a prefilled `research` card (`openQuestions: []`) and no
+   escalation. When the project has a repository, the seed inserts one `pending` research stage
+   and one queued `research` job. The job payload carries the study prompt, shared isolation,
+   empty `dependsOn` and `gateCriteria`, a timeout of 3600 seconds, and the resolved research
+   agent payload when one exists. The prompt names the project, the repository, the resolved
+   source set and the existing claims by key and codeRef path. It tells the agent to read the
+   repository structure, README, AGENTS.md, the documentation directory and the key source
+   files, to write and verify source-linked claims, to change no file, and to return the study
+   result through `submit_study` or a `study` result field. The seed also writes a
+   `study_sources` artifact that captures the resolved source set for the run, and execution
+   validates every claim against that snapshot rather than a later project edit. A project
+   without a repository still returns 201 and inserts a `failed` research stage with the error
+   `the project has no repository` and no job. The route publishes `intent.updated`,
+   `stage.updated` and, when the job exists, `job.updated` after the transaction commits, and the
+   seed writes a `study.create` audit row with the project key and intent id. `apps/api/src/study/seed.ts` exposes
+   `createStudyIntent` for the refresh run to reuse. The study modules keep HTTP and Fastify out of
+   the policy and execution code. `apps/api/src/study/claims-client.ts` defines
+   `StudyClaimsClient` (`create` and `markStale`, each returning the claim or `null` when the store
+   skipped a protected claim) and `HttpStudyClaimsClient`: it reads
+   `MEMORY_INTERNAL_TOKEN` and `INTERNAL_API_URL` (default `http://127.0.0.1:${PORT}`), posts to
+   `/api/internal/memory/claims` and `/api/internal/memory/claims/:id/validate`, maps a 409
+   protected-claim conflict to `null`, validates every response with `ClaimSchema`, times out after
+   10 s, and throws `StudyClaimsError` with a safe reason on a missing token, 401, another non-2xx
+   response or a network error; the token never appears in a message or log.
+   `apps/api/src/study/policy.ts` decides whether a claim is protected (verified with `verifiedAt`
+   by a verifier other than `study`, no `intentId`, or an intent workflow other than `study`) and
+   whether its source is outside the resolved source set or listed in `missingPaths`. The store
+   enforces the same guard atomically: `ClaimService.create` inserts with an
+   `ON CONFLICT DO NOTHING` guard, locks the existing `(project, key)` row after a conflict and
+   rejects a study overwrite of a protected claim, so a protected claim inserted concurrently for
+   a key absent from the snapshot is never overwritten; study stale validation locks the claim row
+   and rejects a stale mark of a protected claim; skipped writes surface as
+   `skippedProtectedKeys` and are not listed as stale. `createStudyIntent` stores the resolved
+   source set in a `study_sources` artifact, and `apps/api/src/study/execution.ts` validates the
+   result against that snapshot instead of re-reading the mutable project, so a concurrent source
+   edit cannot change the set of a queued or running study. It parses `job.result.study` with
+   `StudyResultSchema`: a missing or invalid result, a present `reason`, zero claims, a claim path
+   outside the source set or a claim path listed in `missingPaths` fails with a reason. It snapshots
+   every project claim with `memory.claims.listAll(projectId)` (no 50-row window), resolves the
+   claim intent workflows in one query, skips drafts whose key belongs to a protected claim, writes
+   every other draft with `studyClaims.create` (an upsert on project and key), and marks every
+   unprotected claim that the run did not rewrite and whose `codeRef.path` is outside the set or in
+   `missingPaths` stale unless it is already stale, passing the job commit or
+   `study:<intentId>` as the run reference. The claim store locks the row and checks protection
+   atomically on study create and study stale updates, rejecting a concurrent study overwrite or
+   stale mark with 409 once a claim is protected, including a protected claim committed
+   concurrently for a key that was absent from the snapshot; the claims client maps that 409 to a
+   skipped write, so a claim verified or inserted between the snapshot and the write is skipped
+   and reported in skipped protected keys instead of overwritten. It writes a `study` artifact with the summary, written
+   keys, skipped protected keys, stale keys, source set, commit and branch. The orchestrator study
+   review is deterministic and is the only study review path: `startReview` rejects the study
+   workflow and no study review job row is created. After a successful study result it finishes
+   the job and research stage, opens a `review` stage, reloads the protected claims and compares
+   statement, status, verifiedBy and verifiedAt, reloads the written claims and checks intentId,
+   key, statement and a codeRef path inside the set, then finishes the review as succeeded, moves
+   the intent to `awaiting_acceptance` and notifies through `notifyVerifyOutcome`. A failed check
+   finishes the review as failed with the reason. A failed study result finishes the job and
+   research stage as failed with the reason and is not retried; a study job that ends failed fails
+   the research stage immediately without a retry, and a requeue fails the stage only when its
+   conditional job transition committed, so a finished study result is not failed by a concurrent
+   disconnect and a requeue ignores a job that has already finished succeeded. `GET
+   /api/projects/{key}/study` returns the study overview: the latest study intent of the project
+   ordered by `createdAt` and `id`, its latest stage kind and status ordered by `startedAt`
+   descending with nulls last, then `finishedAt` descending with nulls last and `id`, so a later
+   review stage is visible and a failed review exposes its reason, the run state, `runnerOnline`,
+   the resolved source set and
+   `refreshBlockedBy`. The run state is `none`
+   without a study intent, `accepted` for an accepted intent, `rejected` for a rejected, dropped
+   or cancelled intent, `failed` with the stage error as reason for a failed or blocked stage,
+   `awaiting_acceptance` for an intent awaiting acceptance, `waiting_runner` for a pending
+   research stage when no runner with status `online` is bound through `project_runners`,
+   `researching` for a pending or running research stage, and `reviewing` for a pending or
+   running review stage. `refreshBlockedBy` lists every applicable reason in the order
+   `no_runner`, `no_source`, `study_running`; `study_running` is true when any study intent of
+   the project has a pending or running stage or a queued, offered or running job, and
+   `canRefresh` is true only when the list is empty. `POST /api/projects/{key}/study/refresh`
+   creates a new study intent over the saved source set for an editor or owner. It locks the
+   project row in one transaction, reads the active-state checks and existing claim list through
+   the transaction executor (one pooled connection, so parallel refreshes cannot starve the pool),
+   re-reads the resolved source set, stores it as the new intent's `study_sources` artifact, and
+   answers 409 with `details.reasons` (`no_source` or `study_running`) when the set is empty or a
+   study stage is pending or running or a study job is queued, offered or running. Each refresh
+   request holds at most one pooled connection. It writes the
+   `study.refresh` audit row, returns 201 with the new intent and its overview, and publishes
+   `intent.updated`, `stage.updated` and `job.updated` after commit. The project memory page
+   resolves the caller's role from `/api/me/context`, renders the latest study run state, the
+   current stage and the failed reason, and it invalidates the study overview and memory bundle
+   queries on the `intent.updated`, `stage.updated`, `job.updated`, `runner.updated` and
+   `memory.updated` events so new state and claims appear without a page reload.
+   A project source set is stored in `projects.source_paths` and edited on the project memory
+   page through `GET` and `PUT /api/projects/{key}/sources`. A project without a repository
+   resolves to an empty set, a project with a repository and no stored set resolves to the whole
+   repository, an empty stored array resolves to an empty set, and a non-empty array resolves to
+   those sorted paths. A repository file belongs to the set when its path equals a selected file
+   path or lies under a selected directory path. A viewer reads the set and the study overview; an
+   editor or owner replaces the set. `PUT` validates `UpdateProjectSourcesInputSchema` (relative
+   POSIX paths with forward slashes, no parent segment, no backslash and no control character),
+   normalizes the paths, stores `null` for the whole repository and a sorted `string[]` otherwise,
+   writes the
+   `project.sources.update` audit row with the resolved mode and path count, and returns the
+   resolved set. The memory page resolves the current user's project role from
+   `GET /api/me/context`, so editors and owners keep the study refresh control regardless of the
+   member page size.
+
    A quick-fix intent gets a smaller spec (2-4 ACs and a short body) and its plan stays one task;
    `validatePlan` rejects a split quick-fix plan so the tests and documents stay in the task that
    changes the behaviour.
@@ -332,20 +449,27 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    agent loads the skills the task needs. A skill may declare an HTTPS `sourceUrl`; an administrator
    refreshes its body from that source through `POST /api/admin/skills/{id}/refresh-source`, which
    fetches on the server with private-address, size and time guards and keeps the name and
-   description. Dev agents verify their change with the linters and the unit/integration tests it
-   touches; the task verify runs only the light checks, and the full unit/integration suite, e2e
-   and architecture tests run once at the intent verify.
+   description. A research stage returns a study result: the agent calls the MCP tool `submit_study`
+   with a summary, source-linked claims and the paths it could not read, or a generic CLI puts the
+   same object in the final JSON `study` field. The runner checks the object against the centre's
+   `StudyResultSchema` limits (summary, claim, probe, `codeRef` and `missingPaths`) and the
+   relative-path rule for `missingPaths`, and requires every `codeRef.path` to be a relative
+   existing file inside the job worktree; a study with no claims needs a non-empty reason.
+   `finish_job` puts the adapter's study, or the one the report stored, in `job.result.study`.
+   Dev agents verify their change with the linters and the unit/integration tests it touches; the
+   task verify runs only the light checks, and the full unit/integration suite, e2e and architecture
+   tests run once at the intent verify.
    A failed stage has no automated exit: `POST /api/intents/{id}/retry` restarts the latest stage
    when its status is `failed`, creating a new stage of the same kind under the intent row lock,
    and a `draft` intent with no stage at all is retried into its intake stage. A failed build
    stage continues each task at its latest task run instead of starting every task again: a task
    whose verify succeeded is skipped, a failed verify sends the task back to the stage before
-   verify with the report, and a crashed or cancelled task stage resumes on its branch. The other stages create
-   their full job set again. A `blocked` stage is not retried — the failure block resumes it. The retry writes an `intent.retry`
-   audit entry, which resets the round budget of the stage kinds that count rounds (`spec_critic`,
-   `review`) exactly like a human resume. A job carries a 90 s lease that the runner renews with
-   its heartbeat; the centre renews the lease while the runner's live connection still claims the
-   job instead
+   verify with the report, and a crashed or cancelled task stage resumes on its branch. The other
+   stages create their full job set again. A `blocked` stage is not retried — the failure block
+   resumes it. The retry writes an `intent.retry` audit entry, which resets the round budget of the
+   stage kinds that count rounds (`spec_critic`, `review`) exactly like a human resume. A job
+   carries a 90 s lease that the runner renews with its heartbeat; the centre renews the lease
+   while the runner's live connection still claims the job instead
    of requeueing it, and every job it requeues, expires or cancels is also cancelled on the
    runner. A late heartbeat therefore cannot discard finished work or leave the connection
    claimed by a job the queue has taken back, which would stall every following stage. A spec
