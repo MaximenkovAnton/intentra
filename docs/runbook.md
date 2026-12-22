@@ -260,7 +260,9 @@ and offline path are in [`operations/updates.md`](operations/updates.md).
    test-authoring tasks; the validator sets no hard reviewer cap.
 5. Verify, review (no blocking findings), then accept in the UI. Before intent verify the runner
    fetches origin/main and merges it into the intent branch through the existing resolver; a fetch
-   or merge failure fails verify for retry with no fallback to the local base. Intent verify may
+   or merge failure fails verify for retry with no fallback to the local base. A pull request that
+   conflicts with `origin/main` catches up through the same fetch-and-merge sync before intent
+   verify; an unresolved conflict fails verify for retry. Intent verify may
    change only the mechanical whitelist: files produced by a documented project generator command
    run during verify and files changed by resolving a merge conflict. A snapshot or e2e asset
    counts only when the documented generator produced it; a hand edit is a test edit and is
