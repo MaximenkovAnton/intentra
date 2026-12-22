@@ -117,7 +117,6 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     cancelJob: (runnerId, jobId, reason) => {
       hub.cancelJob(runnerId, jobId, reason);
     },
-    studyClaims: deps.studyClaims,
   };
   let ticker: NodeJS.Timeout | null = null;
   let lastCleanupDay: string | null = null;

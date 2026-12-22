@@ -172,7 +172,6 @@ export const projects = pgTable(
     name: text('name').notNull(),
     description: text('description'),
     repoUrl: text('repo_url'),
-    sourcePaths: jsonb('source_paths').$type<string[]>(),
     defaultBranch: text('default_branch').notNull().default('main'),
     createdBy: uuid('created_by')
       .notNull()

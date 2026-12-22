@@ -517,7 +517,6 @@ impl Rpc {
             summary: Some(summary),
             findings: None,
             verdict: None,
-            study: None,
             usage: state.usage,
             links: Vec::new(),
             commit_message: None,

@@ -7,10 +7,7 @@ Repository guide for coding agents working on Intentra. Read
 ## Layout
 
 - `apps/api` — control-plane API: Fastify 5, Node 24, TypeScript strict, Zod, Drizzle + `pg`,
-  pino, `openid-client` (OIDC), sessions in Postgres. The project memory study lives in
-  `apps/api/src/study` (`sources.ts`, `policy.ts`, `execution.ts`, `claims-client.ts`, `seed.ts`,
-  `read-model.ts`, `refresh.ts`) and writes claims through the internal HTTP API with `MEMORY_INTERNAL_TOKEN` and
-  `INTERNAL_API_URL`.
+  pino, `openid-client` (OIDC), sessions in Postgres.
 - `apps/web` — React 19 SPA: Vite 7, TanStack Router/Query, react-i18next (ru/en), CSS tokens.
 - `packages/contracts` — Zod REST schemas, OpenAPI 3.1 generation, WS runner protocol and adapter
   types; consumed by api and web.
@@ -171,21 +168,6 @@ Releases are cut by `.github/workflows/release.yml` from a `vX.Y.Z` tag and prov
   centre in hello. With the default 20% workspace reservation the centre keeps two batch slots
   and one interactive reserve slot, so two independent task verify jobs of one build pass run at
   once while a dependent task verify waits for its dependency.
-
-## Commit messages
-
-This rule applies to every Intentra commit created by a lead, teammate, subagent or
-board-task stage agent.
-
-- Write the description in English and describe the actual changed code.
-- Use the subject `taskId: description` only when a task identifier exists. When the identifier is
-  absent, empty or whitespace-only, omit the prefix and the leading colon and use the description
-  alone.
-- Do not use a pipeline stage name, a task label or `intentra` as the description.
-- End every commit message with the exact trailer `Made-by: Intentra`.
-
-The rule applies to new commits only, with no history rewrite. Enforcement uses these agent
-instructions and runner code only; no git hook or CI check enforces the rule.
 
 ## Git and publication
 

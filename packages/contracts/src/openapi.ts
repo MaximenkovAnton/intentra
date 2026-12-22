@@ -141,20 +141,6 @@ import {
   MemorySearchResultSchema,
 } from './memory.js';
 import {
-  ProjectSourceModeSchema,
-  ProjectSourcesSchema,
-  SourcePathSchema,
-  StudyClaimDraftSchema,
-  StudyOverviewSchema,
-  StudyRefreshBlockerSchema,
-  StudyRefreshResultSchema,
-  StudyResultSchema,
-  StudyRunSchema,
-  StudyRunStageSchema,
-  StudyRunStateSchema,
-  UpdateProjectSourcesInputSchema,
-} from './study.js';
-import {
   ActiveJobRefSchema,
   ContextRoleSchema,
   DiffSummarySchema,
@@ -246,8 +232,6 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('ProjectList', ProjectListSchema);
   registry.register('CreateProjectInput', CreateProjectInputSchema);
   registry.register('UpdateProjectInput', UpdateProjectInputSchema);
-  registry.register('ProjectSources', ProjectSourcesSchema);
-  registry.register('UpdateProjectSourcesInput', UpdateProjectSourcesInputSchema);
   registry.register('Member', MemberSchema);
   registry.register('MemberList', MemberListSchema);
   registry.register('AddMemberInput', AddMemberInputSchema);
@@ -379,16 +363,6 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('SkillList', SkillListSchema);
   registry.register('CreateSkillInput', CreateSkillInputSchema);
   registry.register('UpdateSkillInput', UpdateSkillInputSchema);
-  registry.register('ProjectSourceMode', ProjectSourceModeSchema);
-  registry.register('SourcePath', SourcePathSchema);
-  registry.register('StudyClaimDraft', StudyClaimDraftSchema);
-  registry.register('StudyResult', StudyResultSchema);
-  registry.register('StudyRunState', StudyRunStateSchema);
-  registry.register('StudyRunStage', StudyRunStageSchema);
-  registry.register('StudyRun', StudyRunSchema);
-  registry.register('StudyRefreshBlocker', StudyRefreshBlockerSchema);
-  registry.register('StudyOverview', StudyOverviewSchema);
-  registry.register('StudyRefreshResult', StudyRefreshResultSchema);
 
   registry.registerPath({
     method: 'get',
@@ -1632,79 +1606,6 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
 
   registry.registerPath({
     method: 'get',
-    path: '/api/projects/{key}/sources',
-    tags: ['study'],
-    security: sessionAuth,
-    summary: 'Resolved project source set',
-    request: { params: ProjectParams },
-    responses: {
-      200: {
-        description: 'Whole repository, selected paths or an empty set',
-        content: { 'application/json': { schema: ProjectSourcesSchema } },
-      },
-      401: errorResponse('Authentication required'),
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  });
-  registry.registerPath({
-    method: 'put',
-    path: '/api/projects/{key}/sources',
-    tags: ['study'],
-    security: sessionAuth,
-    summary: 'Replace the project source set; null restores the whole repository',
-    request: {
-      params: ProjectParams,
-      body: { content: { 'application/json': { schema: UpdateProjectSourcesInputSchema } } },
-    },
-    responses: {
-      200: {
-        description: 'Resolved source set after the update',
-        content: { 'application/json': { schema: ProjectSourcesSchema } },
-      },
-      400: errorResponse('Validation failed'),
-      401: errorResponse('Authentication required'),
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  });
-  registry.registerPath({
-    method: 'get',
-    path: '/api/projects/{key}/study',
-    tags: ['study'],
-    security: sessionAuth,
-    summary: 'Latest study run state, source set and refresh blockers',
-    request: { params: ProjectParams },
-    responses: {
-      200: {
-        description: 'Latest study overview',
-        content: { 'application/json': { schema: StudyOverviewSchema } },
-      },
-      401: errorResponse('Authentication required'),
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  });
-  registry.registerPath({
-    method: 'post',
-    path: '/api/projects/{key}/study/refresh',
-    tags: ['study'],
-    security: sessionAuth,
-    summary: 'Start a new study run over the saved source set',
-    request: { params: ProjectParams },
-    responses: {
-      201: {
-        description: 'New study intent and its run overview',
-        content: { 'application/json': { schema: StudyRefreshResultSchema } },
-      },
-      401: errorResponse('Authentication required'),
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      409: errorResponse('Source set is empty or a study run is active'),
-    },
-  });
-  registry.registerPath({
-    method: 'get',
     path: '/api/projects/{key}/memory/search',
     tags: ['memory'],
     security: sessionAuth,
@@ -2161,7 +2062,6 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'notifications' },
       { name: 'channels' },
       { name: 'memory' },
-      { name: 'study' },
       { name: 'read-models' },
       { name: 'workflows' },
       { name: 'search' },

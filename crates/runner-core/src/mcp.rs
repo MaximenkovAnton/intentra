@@ -267,9 +267,9 @@ mod tests {
             ),
             (
                 json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
-                vec!["repo_search", "skills_list", "skill_load", "submit_study"],
+                vec!["repo_search", "skills_list", "skill_load"],
                 vec![],
-                Some(15),
+                Some(14),
             ),
             (
                 json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "repo_search", "arguments": {"query": "find"}}}),

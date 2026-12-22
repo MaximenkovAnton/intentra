@@ -12,7 +12,6 @@ import {
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
-import type { StudyClaimsClient } from '../study/claims-client.js';
 import { laneForKind, laneRank } from './queue-rules.js';
 import {
   findings,
@@ -45,8 +44,6 @@ export interface OrchestratorDeps {
    * the next offer.
    */
   readonly cancelJob?: (runnerId: string, jobId: string, reason: string) => void;
-  /** Writes and reads study claims through the internal memory API with its token. */
-  readonly studyClaims?: StudyClaimsClient;
 }
 
 export const MAX_JOB_ATTEMPTS = 3;
@@ -691,20 +688,6 @@ export async function failStageForJob(deps: OrchestratorDeps, job: JobRow, error
   await cancelStageJobs(deps, intent, stage.id);
 }
 
-const isStudyResearchJob = async (
-  deps: OrchestratorDeps,
-  job: JobRow,
-): Promise<boolean> => {
-  const payload = JobPayloadSchema.safeParse(job.payload);
-  if (!payload.success || payload.data.kind !== 'research') return false;
-  const [row] = await deps.db
-    .select({ workflowId: intents.workflowId })
-    .from(intents)
-    .where(eq(intents.id, job.intentId))
-    .limit(1);
-  return row?.workflowId === 'study';
-};
-
 export async function requeueJob(
   deps: OrchestratorDeps,
   job: JobRow,
@@ -712,17 +695,8 @@ export async function requeueJob(
   reason: string,
   immediate = false,
 ): Promise<'requeued' | 'expired'> {
-  if (await isStudyResearchJob(deps, job)) {
-    const failed = await finishJob(deps, job, 'failed');
-    if (failed !== null) {
-      await failStageForJob(deps, job, reason);
-      releaseClaim(deps, job, reason);
-    }
-    return 'expired';
-  }
   if (job.attempt >= MAX_JOB_ATTEMPTS) {
-    const expired = await finishJob(deps, job, 'expired');
-    if (expired === null) return 'expired';
+    await finishJob(deps, job, 'expired');
     await failStageForJob(deps, job, reason);
     releaseClaim(deps, job, reason);
     return 'expired';

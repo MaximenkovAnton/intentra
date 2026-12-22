@@ -34,21 +34,6 @@ const healthy: MemoryHealth = {
   ],
 }
 
-const studyOverview = {
-  run: {
-    intentId: null,
-    intentStatus: null,
-    state: "none",
-    stage: null,
-    reason: null,
-    updatedAt: null,
-  },
-  sources: { mode: "empty", paths: [] },
-  runnerOnline: false,
-  canRefresh: false,
-  refreshBlockedBy: ["no_runner", "no_source"],
-}
-
 const alphaProject = {
   ...project,
   workspaceId: "00000000-0000-4000-8000-000000000010",
@@ -64,25 +49,15 @@ const betaProject = {
 }
 const designProject = { ...betaProject, workspaceKey: "design" }
 
-const contextFor = (role: "owner" | "editor" | "viewer") => ({
-  ...meContext,
-  activeProject: { ...meContext.activeProject, role },
-  projects: meContext.projects.map((entry) =>
-    entry.key === "alpha" ? { ...entry, role } : entry,
-  ),
-})
-
 const baseRoutes = (
   role: "owner" | "editor" | "viewer" = "owner",
   projects = [alphaProject],
 ) => ({
   "GET /api/auth/me": () => jsonResponse(user),
-  "GET /api/me/context": () => jsonResponse(contextFor(role)),
+  "GET /api/me/context": () => jsonResponse(meContext),
   "GET /api/projects": () => jsonResponse({ items: projects, nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
-  "GET /api/projects/alpha/sources": () => jsonResponse({ mode: "empty", paths: [] }),
-  "GET /api/projects/alpha/study": () => jsonResponse(studyOverview),
   "GET /api/projects/alpha/memory/graph": () =>
     jsonResponse({ nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
   "GET /api/workspaces/platform/memory": () => jsonResponse({ claims: [], decisions: [] }),
@@ -332,7 +307,7 @@ describe("MemorySurfacePage", () => {
       ...bundleRoutes([claim({})]),
     })
     expect(await screen.findByText("Только чтение и поиск")).toBeInTheDocument()
-    expect(await screen.findByText("The embedding cache returns a hit")).toBeInTheDocument()
+    expect(screen.getByText("The embedding cache returns a hit")).toBeInTheDocument()
     expect(screen.queryByText(/изменить|удалить|проверить/)).toBeNull()
     viewer.unmount()
 

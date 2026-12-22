@@ -163,65 +163,6 @@ const UX_REFRESH_KEYS = [
   "runners.pagination.firstPage",
 ]
 
-const STUDY_KEYS = [
-  "intent.workflows.study",
-  "intent.rail.nodes.intake",
-  "intent.rail.nodes.spec",
-  "intent.rail.nodes.spec_critic",
-  "intent.rail.nodes.plan",
-  "intent.rail.nodes.build",
-  "intent.rail.nodes.review",
-  "intent.rail.nodes.verify",
-  "intent.rail.nodes.accept",
-  "intent.rail.nodes.discuss",
-  "intent.rail.nodes.research",
-  "intent.rail.nodes.reproduce",
-  "intent.rail.nodes.tests",
-  "intent.rail.nodes.docs",
-  "intent.build.stageStatuses.pending",
-  "intent.build.stageStatuses.running",
-  "intent.build.stageStatuses.succeeded",
-  "intent.build.stageStatuses.failed",
-  "intent.build.stageStatuses.blocked",
-  "intent.build.stageStatuses.cancelled",
-  "memory.study.title",
-  "memory.study.refresh",
-  "memory.study.blocked",
-  "memory.study.loading",
-  "memory.study.stage",
-  "memory.study.failedReason",
-  "memory.study.loadError",
-  "memory.study.retry",
-  "memory.study.states.none",
-  "memory.study.states.waiting_runner",
-  "memory.study.states.researching",
-  "memory.study.states.reviewing",
-  "memory.study.states.awaiting_acceptance",
-  "memory.study.states.accepted",
-  "memory.study.states.rejected",
-  "memory.study.states.failed",
-  "memory.study.reasons.no_runner",
-  "memory.study.reasons.no_source",
-  "memory.study.reasons.study_running",
-]
-
-const SOURCE_SET_KEYS = [
-  "memory.sourcesTitle",
-  "memory.sources.whole",
-  "memory.sources.selected",
-  "memory.sources.empty",
-  "memory.sources.pathLabel",
-  "memory.sources.pathPlaceholder",
-  "memory.sources.add",
-  "memory.sources.remove",
-  "memory.sources.invalidPath",
-  "memory.sources.save",
-  "memory.sources.useWhole",
-  "memory.sources.noRepository",
-  "memory.sources.loadError",
-  "memory.sources.retry",
-]
-
 const RETIRED_FRONT_OFFICE_KEYS = [
   "intent.office.drawerTitle",
   "intent.office.roles.user",
@@ -309,30 +250,6 @@ const locales: ReadonlyArray<[string, unknown]> = [
 describe("i18n resources", () => {
   it("has every key in both locales", () => {
     expect(keys(en)).toEqual(keys(ru))
-  })
-
-  it.each(locales)("carries the study keys in %s", (locale, resource) => {
-    const missing = STUDY_KEYS.filter((key) => {
-      const value = read(resource, key)
-      return typeof value !== "string" || value.trim() === ""
-    })
-    expect(missing, locale).toEqual([])
-  })
-
-  it.each(locales)("carries the source set keys in %s", (locale, resource) => {
-    const missing = SOURCE_SET_KEYS.filter((key) => {
-      const value = read(resource, key)
-      return typeof value !== "string" || value.trim() === ""
-    })
-    expect(missing, locale).toEqual([])
-  })
-
-  it.each(locales)("keeps the study refresh label distinct from the banner refresh in %s", (locale, resource) => {
-    const studyRefresh = read(resource, "memory.study.refresh")
-    const bannerRefresh = read(resource, "memory.refresh")
-    expect(typeof studyRefresh).toBe("string")
-    expect(typeof bannerRefresh).toBe("string")
-    expect(studyRefresh, locale).not.toBe(bannerRefresh)
   })
 
   it.each(locales)("carries the ux-refresh keys in %s", (locale, resource) => {

@@ -105,27 +105,6 @@ describe("useProjectEvents", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["intents"] })
   })
 
-  it.each(["intent.updated", "stage.updated", "job.updated", "runner.updated"] as const)(
-    "invalidates the study queries when %s arrives",
-    (type) => {
-      const queryClient = createClient()
-      const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-      render(wrap(queryClient))
-      const source = FakeEventSource.instances[0]
-      if (source === undefined) throw new Error("expected an EventSource")
-
-      act(() => {
-        source.emit(type, {
-          id: `evt-${type}`,
-          type,
-          projectId: "p-1",
-          at: "2026-01-01T00:00:00.000Z",
-        })
-      })
-
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["study"] })
-    },
-  )
   it("invalidates the intent queries on the question batch events", () => {
     const queryClient = createClient()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")

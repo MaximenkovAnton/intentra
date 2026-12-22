@@ -3,7 +3,7 @@ import type { Database } from '../db/client.js';
 import { jobs } from '../db/schema.js';
 
 export async function agentRunCounts(
-  db: Pick<Database, 'select'>,
+  db: Database,
   slugs: readonly string[],
 ): Promise<ReadonlyMap<string, number>> {
   if (slugs.length === 0) return new Map();

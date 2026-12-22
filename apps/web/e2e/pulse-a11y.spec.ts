@@ -40,7 +40,6 @@ const scan = async (page: Page, label: string): Promise<void> => {
 test("has no axe violations on the Work home at 390, 768 and 1200 px in both themes", async ({
   page,
 }, testInfo) => {
-  test.setTimeout(120_000)
   await installPulseApi(page, { role: "owner", signedIn: true })
 
   for (const width of [390, 768, 1200]) {

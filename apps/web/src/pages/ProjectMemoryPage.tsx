@@ -1,18 +1,10 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import {
-  useMemoryBundle,
-  useMemoryGraph,
-  useMemoryHealth,
-  useProject,
-} from "../api/queries"
-import { useMyProjectRole } from "../api/readModels"
+import { useMemoryBundle, useMemoryGraph, useMemoryHealth, useMyProjectRole } from "../api/queries"
 import { ClaimList, DecisionList } from "../components/memory/ClaimList"
 import { FreshnessLegend } from "../components/memory/FreshnessLegend"
 import { MemoryGraph } from "../components/memory/MemoryGraph"
 import { MemorySearch } from "../components/memory/MemorySearch"
-import { SourceSetEditor } from "../components/memory/SourceSetEditor"
-import { StudyPanel } from "../components/memory/StudyPanel"
 import { useOnline } from "../components/memory/useOnline"
 import { announce } from "../components/shell/LiveRegions"
 import { Banner, Button, Listbox, Skeleton } from "../ui/primitives"
@@ -24,7 +16,6 @@ export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
   const { t } = useTranslation()
   const online = useOnline()
   const role = useMyProjectRole(projectKey)
-  const project = useProject(projectKey)
   const [status, setStatus] = useState("")
   const bundle = useMemoryBundle(projectKey, status)
   const graph = useMemoryGraph(projectKey)
@@ -72,14 +63,6 @@ export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
       <div className="p-memory__layout">
         <div className="p-memory__main">
           <MemorySearch projectKey={projectKey} />
-
-          <StudyPanel projectKey={projectKey} role={role} />
-
-          <SourceSetEditor
-            projectKey={projectKey}
-            role={role}
-            repoUrl={project.data?.repoUrl ?? null}
-          />
 
           <section className="p-memory-claims-section" aria-labelledby="memory-claims-title">
             <header className="p-memory__section-header">

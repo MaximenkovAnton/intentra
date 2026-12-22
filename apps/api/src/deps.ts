@@ -8,7 +8,6 @@ import type { MemoryApi } from './memory/index.js';
 import type { Channels } from './channels/service.js';
 import type { ReleaseService } from './services/releases.js';
 import type { ReleaseArtifacts } from './services/release-artifacts.js';
-import type { StudyClaimsClient } from './study/claims-client.js';
 import type { SkillSourceFetcher } from './agents/skill-source.js';
 
 export interface BaseDeps {
@@ -23,11 +22,9 @@ export interface BaseDeps {
   readonly releaseArtifacts: ReleaseArtifacts;
   readonly skillSource: SkillSourceFetcher;
   readonly now: () => Date;
-  readonly studyClaims?: StudyClaimsClient;
   readonly sseHeartbeatMs?: number;
 }
 
 export interface AppDeps extends BaseDeps {
   readonly channels: Channels;
-  readonly studyClaims: StudyClaimsClient;
 }

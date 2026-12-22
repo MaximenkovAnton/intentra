@@ -164,53 +164,6 @@ describe('OpenAPI 3.1 document', () => {
     expect(webTypes).toContain('MemoryHealth: {');
   });
 
-  it('documents the project study state and source set paths', () => {
-    for (const [path, method] of [
-      ['/api/projects/{key}/sources', 'get'],
-      ['/api/projects/{key}/sources', 'put'],
-      ['/api/projects/{key}/study', 'get'],
-      ['/api/projects/{key}/study/refresh', 'post'],
-    ] as const) {
-      const operation = document.paths?.[path]?.[method];
-      expect(operation).toBeDefined();
-      expect(operation?.security).toEqual([{ session: [] }, { bearerSession: [] }]);
-    }
-    expect(document.paths?.['/api/projects/{key}/memory/sources']).toBeUndefined();
-    expect(document.paths?.['/api/projects/{key}/memory/study']).toBeUndefined();
-    for (const name of [
-      'ProjectSources',
-      'UpdateProjectSourcesInput',
-      'StudyRunState',
-      'StudyRunStage',
-      'StudyRun',
-      'StudyRefreshBlocker',
-      'StudyOverview',
-      'StudyRefreshResult',
-      'StudyResult',
-      'StudyClaimDraft',
-    ]) {
-      expect(document.components?.schemas?.[name]).toBeDefined();
-    }
-
-    const committed = JSON.parse(read('packages/contracts/openapi.json')) as typeof document;
-    expect(Object.keys(committed.paths ?? {})).toEqual(expect.arrayContaining([
-      '/api/projects/{key}/sources',
-      '/api/projects/{key}/study',
-      '/api/projects/{key}/study/refresh',
-    ]));
-    expect(Object.keys(committed.components?.schemas ?? {})).toEqual(
-      expect.arrayContaining(['StudyOverview', 'StudyRun', 'StudyRunStage']),
-    );
-    const webTypes = read('apps/web/src/api/schema.d.ts');
-    expect(document.paths?.['/api/projects/{key}/memory/sources']).toBeUndefined();
-    expect(document.paths?.['/api/projects/{key}/memory/study']).toBeUndefined();
-    expect(webTypes).toContain('"/api/projects/{key}/sources"');
-    expect(webTypes).toContain('"/api/projects/{key}/study"');
-    expect(webTypes).toContain('"/api/projects/{key}/study/refresh"');
-    expect(webTypes).not.toContain('"/api/projects/{key}/memory/sources"');
-    expect(webTypes).toContain('StudyOverview: {');
-  });
-
   it('documents every channel path', () => {
     const channelPaths = [
       '/api/channels',
@@ -485,7 +438,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(102);
+    expect(sessionOperations).toHaveLength(98);
     expect(document.paths?.['/api/intents/{id}/answers']?.post).toBeDefined();
     expect(document.paths?.['/api/intents/{id}/answer']?.post?.deprecated).toBe(true);
     expect(document.components?.schemas?.AnswerBatchInput).toBeDefined();

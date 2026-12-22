@@ -12,8 +12,7 @@ use tokio::sync::watch;
 
 use crate::adapter::{
     AdapterCapabilities, AdapterError, AdapterFuture, AdapterHost, AgentAdapter, AgentEvent,
-    AgentResult, DetectResult, JobSpec, NoHost, Usage, validate_study_code_refs,
-    validate_study_result,
+    AgentResult, DetectResult, JobSpec, NoHost, Usage,
 };
 use crate::config::{OutputMode, PromptMode, RuntimeConfig};
 use crate::protocol::{AdapterInfo, JobResultStatus};
@@ -156,7 +155,7 @@ impl CliAdapter {
         };
         let output = outcome?;
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let (summary, status, findings, verdict, commit_message, study) =
+        let (summary, status, findings, verdict, commit_message) =
             if self.config.output_mode == OutputMode::Jsonl {
                 let final_json = self.final_json(spec, &stdout)?;
                 (
@@ -167,12 +166,10 @@ impl CliAdapter {
                     final_json.findings,
                     final_json.verdict,
                     final_json.commit_message,
-                    final_json.study,
                 )
             } else {
                 (
                     Some(tail(stdout.trim(), MAX_SUMMARY_BYTES)),
-                    None,
                     None,
                     None,
                     None,
@@ -189,7 +186,6 @@ impl CliAdapter {
                 )),
                 findings,
                 verdict,
-                study,
                 usage: Usage::default(),
                 links: Vec::new(),
                 commit_message,
@@ -212,7 +208,6 @@ impl CliAdapter {
             summary: Some(summary.unwrap_or_default()),
             findings,
             verdict,
-            study,
             usage: Usage::default(),
             links: Vec::new(),
             commit_message,
@@ -251,12 +246,7 @@ impl CliAdapter {
         };
         let value: Value = serde_json::from_str(raw.trim())
             .map_err(|error| AdapterError::new(ID, format!("invalid final JSON: {error}")))?;
-        let validated = parse_final_json(&value).map_err(|error| AdapterError::new(ID, error))?;
-        if let Some(study) = &validated.study {
-            validate_study_code_refs(&spec.cwd, study)
-                .map_err(|error| AdapterError::new(ID, error))?;
-        }
-        Ok(validated)
+        parse_final_json(&value).map_err(|error| AdapterError::new(ID, error))
     }
 }
 
@@ -330,7 +320,6 @@ struct Validated {
     findings: Option<Value>,
     verdict: Option<Value>,
     commit_message: Option<String>,
-    study: Option<Value>,
 }
 
 fn parse_final_json(value: &Value) -> Result<Validated, String> {
@@ -338,7 +327,7 @@ fn parse_final_json(value: &Value) -> Result<Validated, String> {
     for key in object.keys() {
         if !matches!(
             key.as_str(),
-            "summary" | "status" | "findings" | "verdict" | "commitMessage" | "study"
+            "summary" | "status" | "findings" | "verdict" | "commitMessage"
         ) {
             return Err(format!("unknown final JSON field {key}"));
         }
@@ -380,20 +369,12 @@ fn parse_final_json(value: &Value) -> Result<Validated, String> {
         Some(Value::String(text)) => Some(text.clone()),
         Some(_) => return Err("commitMessage must be a string".to_string()),
     };
-    let study = match object.get("study") {
-        None | Some(Value::Null) => None,
-        Some(item) => {
-            validate_study_result(item)?;
-            Some(item.clone())
-        }
-    };
     Ok(Validated {
         summary,
         status,
         findings,
         verdict,
         commit_message,
-        study,
     })
 }
 
@@ -568,67 +549,6 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn the_final_json_study_is_validated_and_returned() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("README.md"), "# docs\n").unwrap();
-        let payload = json!({
-            "summary": "study done",
-            "study": {
-                "summary": "Read the README.",
-                "claims": [{
-                    "key": "readme-exists",
-                    "statement": "The repository has a README.",
-                    "probe": {"type": "file-exists", "spec": "README.md"},
-                    "expected": "README.md exists",
-                    "codeRef": {"path": "README.md", "blobSha": "0123456789abcdef"}
-                }],
-                "missingPaths": ["docs/removed.md"]
-            }
-        })
-        .to_string();
-        let script = format!("printf '%s\\n' '{payload}'");
-        let mut config = config(&["-c", &script]);
-        config.output_mode = OutputMode::Jsonl;
-        let adapter = CliAdapter::new(config, Arc::new(crate::adapter::NoHost));
-        let result = adapter.run(spec(dir.path().to_path_buf())).await.unwrap();
-        assert_eq!(result.status, JobResultStatus::Succeeded);
-        let study = result.study.expect("the study was dropped");
-        assert_eq!(study["summary"], "Read the README.");
-        assert_eq!(study["claims"][0]["codeRef"]["path"], "README.md");
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_final_json_study_claim_must_reference_an_existing_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let payload = json!({
-            "summary": "study done",
-            "study": {
-                "summary": "Read the README.",
-                "claims": [{
-                    "key": "readme-exists",
-                    "statement": "The repository has a README.",
-                    "probe": {"type": "file-exists", "spec": "README.md"},
-                    "expected": "README.md exists",
-                    "codeRef": {"path": "missing.md", "blobSha": "0123456789abcdef"}
-                }],
-                "missingPaths": []
-            }
-        })
-        .to_string();
-        let script = format!("printf '%s\\n' '{payload}'");
-        let mut config = config(&["-c", &script]);
-        config.output_mode = OutputMode::Jsonl;
-        let adapter = CliAdapter::new(config, Arc::new(crate::adapter::NoHost));
-        let error = adapter
-            .run(spec(dir.path().to_path_buf()))
-            .await
-            .unwrap_err();
-        assert!(error.to_string().contains("missing file"), "{error}");
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
     async fn an_unknown_finding_class_fails_the_job() {
         let dir = tempfile::tempdir().unwrap();
         let payload = json!({"summary": "x", "findings": [{"class": "bogus", "severity": "nit", "requirement": "r"}]}).to_string();
@@ -682,32 +602,6 @@ mod tests {
     async fn invalid_final_json_fields_fail_the_job() {
         let cases = [
             (json!({"summary": "x", "status": 3}), "status"),
-            (json!({"summary": "x", "unexpected": true}), "unexpected"),
-            (
-                json!({
-                    "summary": "x",
-                    "study": {
-                        "summary": "s",
-                        "claims": [],
-                        "missingPaths": [],
-                        "reason": "none"
-                    },
-                    "unexpected": true
-                }),
-                "unexpected",
-            ),
-            (
-                json!({
-                    "summary": "x",
-                    "study": {
-                        "summary": "s",
-                        "claims": [],
-                        "missingPaths": [],
-                        "unexpected": true
-                    }
-                }),
-                "unknown study field",
-            ),
             (
                 json!({
                     "verdict": {

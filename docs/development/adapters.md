@@ -62,7 +62,7 @@ task on its branch as for any failed verify. The resolver timeout is 1800 second
 | id | file | notes |
 | --- | --- | --- |
 | `dsh` | `src/adapters/dsh.rs` | `dsh --profile` child speaking the `dsh-sdk-protocol` JSON-RPC over stdio; profile generated under `~/.intentra/dsh/profiles` with `sdk-app`, the `mcp-client` stdio row (`intentra-runner mcp --job …`) and the model route |
-| `cli` | `src/adapters/cli.rs` | generic CLI run without a shell: prompt on stdin or as the last argument, output text or JSONL, final JSON validated against the findings/verdict/study schema |
+| `cli` | `src/adapters/cli.rs` | generic CLI run without a shell: prompt on stdin or as the last argument, output text or JSONL, final JSON validated against the findings/verdict schema |
 | `mock` | `src/adapters/mock.rs` | deterministic events and result for orchestrator and runner tests |
 
 `from_config` in `src/adapters/mod.rs` builds the registry from
@@ -115,46 +115,6 @@ In `jsonl` mode the last JSON object on stdout (or the file named by
 `unprovable`, `stale-doc`, `scope`; `severity` is `blocking` or `nit`;
 `decision` is `approve`, `changes` or `block`. An invalid final JSON fails the
 job instead of inventing a result.
-
-The same object may carry a `study` field for a research job:
-
-```json
-{
-  "summary": "study done",
-  "study": {
-    "summary": "The README lists the gates.",
-    "claims": [
-      {
-        "key": "readme-lists-gates",
-        "statement": "The README lists the gates.",
-        "probe": {"type": "grep", "spec": "gates"},
-        "expected": "the README names the gates",
-        "codeRef": {"path": "README.md", "symbol": "Gates", "blobSha": "0123456789abcdef"}
-      }
-    ],
-    "missingPaths": ["docs/removed.md"],
-    "reason": "docs/removed.md no longer exists."
-  }
-}
-```
-
-## Study results
-
-A research job reports a study through the MCP tool `submit_study`. The tool
-accepts `{summary, claims, missingPaths, reason?}`, stores the object in the job
-report and returns `{accepted: "study"}`. The generic CLI adapter accepts the
-same object in the final JSON `study` field. Both paths apply the centre's
-`StudyResultSchema` limits: a summary of 1 to 4096 characters, at most 200
-claims, at most 500 missing paths, and a reason of 1 to 2000 characters. A
-claim carries `key`, `statement`, `probe` (`test`, `command`, `grep` or
-`file-exists` with a `spec`), `expected` and `codeRef`; `codeRef` carries
-`path`, an optional `symbol` and `blobSha`. A study with no claims is accepted
-only with a non-empty reason.
-
-A `codeRef.path` is relative to the job worktree, stays inside it and names an
-existing file; a missing or escaping path fails the call. A `missingPaths` entry
-is relative and has no `..` segment. `finish_job` puts the accepted study in
-`job.result.study`, taking the adapter result first and the report second.
 
 ## Adding an adapter
 

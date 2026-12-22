@@ -462,10 +462,6 @@ mapping cannot drift apart.
 | `DELETE /api/channels/push/subscriptions/{id}` | browser and account delivery settings, kept in the web |
 | `POST /api/channels/telegram/link` | browser and account delivery settings, kept in the web |
 | `DELETE /api/channels/telegram/link` | browser and account delivery settings, kept in the web |
-| `GET /api/projects/{key}/sources` | the project study state and source set are web memory surfaces; the CLI memory commands are read-only |
-| `PUT /api/projects/{key}/sources` | the project study state and source set are web memory surfaces; the CLI memory commands are read-only |
-| `GET /api/projects/{key}/study` | the project study state and source set are web memory surfaces; the CLI memory commands are read-only |
-| `POST /api/projects/{key}/study/refresh` | the project study state and source set are web memory surfaces; the CLI memory commands are read-only |
 
 Release publishing and yank are administrator token actions, not session operations. The CLI has
 no full-screen TUI, no browser loopback login, no paging beyond the server page, and no per-intent
